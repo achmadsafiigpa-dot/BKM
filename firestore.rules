@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function active() { return signedIn() && me().active != false; }
+    function role() { return me().role; }
+    function isAdmin() { return active() && role() == 'admin'; }
+    function isStaff() { return active() && role() in ['asisten', 'manager', 'admin']; }
+
+    // Profil pengguna. Dibuat/diubah admin saja (admin pertama dibuat manual lewat Firebase Console).
+    match /users/{uid} {
+      allow read: if active() && (request.auth.uid == uid || isStaff());
+      allow get: if signedIn() && request.auth.uid == uid;   // untuk memuat profil saat login
+      allow write: if isAdmin();
+    }
+
+    // Master data (karyawan, paddock, unit, kode operasi) dan pengaturan: semua pengguna aktif boleh baca.
+    match /master/{id}   { allow read: if active(); allow write: if isAdmin(); }
+    match /settings/{id} { allow read: if active(); allow write: if isAdmin(); }
+
+    // Nomor urut BKM: hanya boleh naik 1 per simpan.
+    match /counters/{id} {
+      allow read: if active();
+      allow create: if active() && role() in ['mandor', 'admin'] && request.resource.data.n == 1;
+      allow update: if active() && role() in ['mandor', 'admin'] && request.resource.data.n == resource.data.n + 1;
+    }
+
+    match /bkm/{id} {
+      function mandorOwns(d) { return role() == 'mandor' && d.mandorNik == me().nik; }
+      function sameDiv(d)    { return role() in ['asisten', 'manager'] && d.divisi == me().divisi; }
+      function approvalOnly() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'updatedAt', 'history', 'checkedBy', 'checkedAt', 'approvedBy', 'approvedAt', 'returnNote']);
+      }
+
+      allow read: if active() && (isAdmin() || mandorOwns(resource.data) || sameDiv(resource.data));
+
+      // Mandor membuat BKM miliknya sendiri; id dokumen = <NIK>_<tanggal> (satu BKM per mandor per hari).
+      allow create: if active() && role() == 'mandor'
+        && request.resource.data.mandorNik == me().nik
+        && request.resource.data.divisi == me().divisi
+        && request.resource.data.status in ['draft', 'submitted']
+        && id == request.resource.data.mandorNik + '_' + request.resource.data.tanggal;
+
+      allow update: if active() && (
+        isAdmin()
+        // mandor: hanya saat draft / dikembalikan, dan hanya ke draft / diajukan
+        || (mandorOwns(resource.data) && request.resource.data.mandorNik == resource.data.mandorNik
+            && resource.data.status in ['draft', 'returned'] && request.resource.data.status in ['draft', 'submitted'])
+        // asisten: periksa / kembalikan BKM divisinya yang sudah diajukan
+        || (role() == 'asisten' && sameDiv(resource.data) && resource.data.status == 'submitted'
+            && request.resource.data.status in ['checked', 'returned'] && approvalOnly())
+        // manager: setujui / kembalikan
+        || (role() == 'manager' && sameDiv(resource.data) && resource.data.status in ['submitted', 'checked']
+            && request.resource.data.status in ['approved', 'returned'] && approvalOnly())
+      );
+
+      allow delete: if isAdmin() || (active() && mandorOwns(resource.data) && resource.data.status == 'draft');
+    }
+  }
+}

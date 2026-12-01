@@ -1,0 +1,372 @@
+import { store } from "./store.js";
+import { $, $$, h, toast, todayISO, fmtDate, fmtDateShort, fmtNum, num, BULAN, STATUS_LABEL } from "./util.js";
+import { ABSENSI, ABSENSI_LABEL, UOM, DEFAULT_DIV_CODES, COMPANY } from "./config.js";
+import { bkmId, newBkm, emptyOp, emptyUnit, cleanBkm, totals, validate, canAct, canEdit, ACTIONS } from "./model.js";
+import { renderSheet } from "./sheet.js";
+
+const app = $("#app");
+let user = null, master = null, settings = { divCodes: DEFAULT_DIV_CODES };
+let cur = null;              // BKM yang sedang dibuka di editor
+let dirty = false;
+const listState = { month: todayISO().slice(0, 7), status: "todo", divisi: "" };
+const ROLE_LABEL = { mandor: "Mandor", asisten: "Asisten", manager: "Manager", admin: "Admin" };
+
+// ------------------------------------------------------------------ boot
+await store.init();
+store.onAuth(async (p) => {
+  user = p;
+  if (p) {
+    try { [master, settings] = await Promise.all([store.loadMaster(), store.getSettings()]); } catch (e) { toast(e.message, "err"); }
+  }
+  render();
+});
+window.addEventListener("hashchange", render);
+window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
+
+async function render() {
+  if (!user) return loginView();
+  const [, route, arg] = (location.hash || "#/").split("/");
+  const nav = [["", "BKM"], ...(user.role === "admin" ? [["admin", "Admin"]] : [])];
+  const main = h("main");
+  app.replaceChildren(
+    store.mode === "demo" ? h("div", { class: "demo-banner" }, "MODE DEMO – data hanya tersimpan di browser ini. Isi js/config.js dengan konfigurasi Firebase untuk mode sebenarnya.") : null,
+    h("div", { class: "top" },
+      h("div", { class: "brand" }, "Buku Kerja Mandor", h("small", {}, COMPANY)),
+      h("nav", {}, nav.map(([r, l]) => h("a", { href: `#/${r}`, class: (route || "") === r ? "on" : "" }, l))),
+      h("div", { class: "sp" }),
+      h("div", { class: "me" }, user.nama, h("small", {}, `${ROLE_LABEL[user.role]}${user.divisi ? " · " + user.divisi : ""}`)),
+      h("button", { class: "btn sm", onclick: passwordModal }, "Password"),
+      h("button", { class: "btn sm", onclick: () => store.logout() }, "Keluar")),
+    main);
+  try {
+    if (route === "bkm") await editorView(main, decodeURIComponent(arg));
+    else if (route === "admin" && user.role === "admin") await adminView(main);
+    else await listView(main);
+  } catch (e) { console.error(e); main.append(h("div", { class: "banner bad" }, e.message)); }
+}
+
+// ------------------------------------------------------------------ login
+function loginView() {
+  const err = h("div", { class: "banner bad", style: "display:none" });
+  const nik = h("input", { name: "nik", autocomplete: "username", required: true, inputmode: "text", placeholder: "mis. 20250902588" });
+  const pw = h("input", { name: "pw", type: "password", autocomplete: "current-password", required: true });
+  const btn = h("button", { class: "btn pri", type: "submit" }, "Masuk");
+  const form = h("form", { onsubmit: async (e) => {
+    e.preventDefault(); btn.disabled = true; err.style.display = "none";
+    try { await store.login(nik.value, pw.value); } catch (x) { err.textContent = x.message; err.style.display = ""; btn.disabled = false; }
+  } }, err, h("label", { class: "f" }, "NIK", nik), h("label", { class: "f" }, "Password", pw), btn);
+  app.replaceChildren(h("div", { class: "login" },
+    h("div", { class: "card" }, h("h1", {}, "Buku Kerja Mandor"), h("p", { class: "muted", style: "text-align:center;margin:4px 0 0" }, COMPANY), form,
+      store.mode === "demo" ? h("p", { class: "muted", style: "font-size:12px;margin-top:14px" }, "Mode demo: password “demo”. Akun staf: admin, asisten, manager.") : null)));
+  nik.focus();
+}
+
+function passwordModal() {
+  const p1 = h("input", { type: "password", autocomplete: "new-password", minlength: 6 });
+  const bg = h("div", { class: "modal-bg" }, h("div", { class: "modal sm" },
+    h("h2", {}, "Ganti password"), h("label", { class: "f", style: "margin:12px 0" }, "Password baru (min. 6 karakter)", p1),
+    h("div", { class: "row", style: "justify-content:flex-end" },
+      h("button", { class: "btn", onclick: () => bg.remove() }, "Batal"),
+      h("button", { class: "btn pri", onclick: async () => {
+        if (p1.value.length < 6) return toast("Minimal 6 karakter.", "err");
+        try { await store.changePassword(p1.value); toast("Password diganti."); bg.remove(); } catch (e) { toast(e.code === "auth/requires-recent-login" ? "Silakan keluar lalu masuk lagi, kemudian ulangi." : e.message, "err"); }
+      } }, "Simpan"))));
+  document.body.append(bg); p1.focus();
+}
+
+// ------------------------------------------------------------------ daftar BKM
+async function listView(main) {
+  cur = null; dirty = false;
+  const isMandor = user.role === "mandor", isAdmin = user.role === "admin";
+  const q = { month: listState.month };
+  if (isMandor) q.mandorNik = user.nik; else if (!isAdmin) q.divisi = user.divisi; else if (listState.divisi) q.divisi = listState.divisi;
+  let rows = await store.listBkm(q);
+  if (listState.status === "todo") rows = rows.filter((b) => (user.role === "asisten" ? ["submitted"] : user.role === "manager" ? ["submitted", "checked"] : isMandor ? ["draft", "returned"] : ["submitted", "checked"]).includes(b.status));
+  else if (listState.status) rows = rows.filter((b) => b.status === listState.status);
+
+  const month = h("input", { type: "month", value: listState.month, onchange: (e) => { listState.month = e.target.value; render(); } });
+  const status = h("select", { onchange: (e) => { listState.status = e.target.value; render(); } },
+    h("option", { value: "todo" }, isMandor ? "Perlu dilengkapi" : "Perlu tindakan"), h("option", { value: "" }, "Semua status"),
+    Object.entries(STATUS_LABEL).map(([k, v]) => h("option", { value: k }, v)));
+  status.value = listState.status;
+  const divs = [...new Set((master?.mandors || []).map((m) => m.divisi).filter(Boolean))];
+  const divSel = isAdmin ? h("select", { onchange: (e) => { listState.divisi = e.target.value; render(); } }, h("option", { value: "" }, "Semua divisi"), divs.map((d) => h("option", { value: d }, d))) : null;
+  if (divSel) divSel.value = listState.divisi;
+
+  const newDate = h("input", { type: "date", value: todayISO() });
+  const create = isMandor ? h("div", { class: "card row" },
+    h("strong", {}, "Isi BKM"), newDate,
+    h("button", { class: "btn pri", onclick: async () => {
+      if (!newDate.value) return;
+      const id = bkmId(user.nik, newDate.value);
+      if (!(await store.getBkm(id))) { cur = newBkm(user, newDate.value, master); dirty = false; }
+      go(`#/bkm/${encodeURIComponent(id)}`);
+    } }, "Buka / Buat BKM"),
+    h("span", { class: "muted", style: "font-size:13px" }, "Satu BKM per mandor per tanggal. Anggota kemandoran otomatis dimuat.")) : null;
+
+  main.append(...[
+    h("div", { class: "row sb", style: "margin-bottom:12px" }, h("div", {}, h("h1", {}, "Daftar BKM"), h("span", { class: "muted" }, `${BULAN[+listState.month.slice(5) - 1]} ${listState.month.slice(0, 4)} · ${rows.length} dokumen`)),
+      h("div", { class: "row" }, divSel, status, month)),
+    create,
+    rows.length ? h("table", { class: "list" },
+      h("thead", {}, h("tr", {}, ["Tanggal", "No BKM", "Mandor", "Divisi", "Front", "Total HK", "Status"].map((t, i) => h("th", { class: (i > 2 && i < 6 ? "hm " : "") + (i === 5 ? "r" : "") }, t)))),
+      h("tbody", {}, rows.map((b) => h("tr", { class: "click", onclick: () => go(`#/bkm/${encodeURIComponent(b.id)}`) },
+        h("td", {}, fmtDateShort(b.tanggal)), h("td", {}, b.noBkm || "—"), h("td", {}, b.mandorNama),
+        h("td", { class: "hm" }, b.divisi), h("td", { class: "hm" }, b.front), h("td", { class: "hm r" }, fmtNum(totals(b).unitHk)),
+        h("td", {}, h("span", { class: `badge ${b.status}` }, STATUS_LABEL[b.status])))))
+    ) : h("div", { class: "card empty" }, isMandor ? "Belum ada BKM pada filter ini." : "Tidak ada BKM pada filter ini.")].filter(Boolean));
+}
+
+// ------------------------------------------------------------------ editor BKM
+function dataLists() {
+  const m = master || {};
+  const dl = (id, items) => h("datalist", { id }, items.map(([v, l]) => h("option", { value: v }, l)));
+  return h("div", {},
+    dl("dl-ops", (m.operations || []).map((o) => [o[0], `${o[1]} – ${o[2]}`])),
+    dl("dl-pad", (m.paddocks || []).map((p) => [p[0], `${p[1]} · ${p[2]} ha · ${p[3].toLowerCase()}`])),
+    dl("dl-emp", (m.employees || []).map((e) => [e[0], `${e[1]} · ${e[2]}`])),
+    dl("dl-unit", (m.units || []).map((u) => [u[0], u[1]])),
+    dl("dl-imp", (m.implements || []).map((i) => [i[0], i[1]])),
+    dl("dl-uom", UOM.map((u) => [u, ""])),
+    dl("dl-front", [...new Set((m.mandors || []).map((x) => x.front).filter(Boolean))].map((f) => [f, ""])));
+}
+
+async function editorView(main, id) {
+  if (!cur || cur.id !== id) { cur = await store.getBkm(id); dirty = false; }
+  if (!cur) { main.append(h("div", { class: "banner bad" }, "BKM tidak ditemukan.")); return; }
+  const b = cur;
+  const edit = canEdit(b, user);
+  const empBy = Object.fromEntries((master?.employees || []).map((e) => [e[0], e]));
+  const padBy = Object.fromEntries((master?.paddocks || []).map((p) => [p[0], p]));
+  const opBy = Object.fromEntries((master?.operations || []).map((o) => [o[0], o]));
+  const mark = () => { dirty = true; stat.textContent = "Ada perubahan belum disimpan"; };
+  const stat = h("span", { class: "st" }, "");
+
+  // ---- kolom
+  const opCols = [
+    ["code", "Opr Code", { list: "dl-ops", w2: 1, on: (r, el, row) => { const o = opBy[String(el.value).trim()]; if (o) { r.code = o[0]; r.desc = o[1]; row.querySelector('[data-k="desc"]').value = o[1]; } } }],
+    ["desc", "Desc", { w2: 1 }],
+    ["paddock", "Paddock", { list: "dl-pad", on: (r, el, row) => { const p = padBy[String(el.value).trim()]; if (p) { r.luas = p[2]; row.querySelector('[data-k="luas"]').value = p[2]; } } }],
+    ["luas", "Luas Area", { type: "number" }],
+    ["hk", "Jml HK", { type: "number" }],
+    ["uom", "UoM", { list: "dl-uom" }],
+    ["output", "Output", { type: "number" }],
+    ["wo", "No WO", {}],
+    ["ket", "Keterangan", { w2: 1 }],
+  ];
+  const unitCols = [
+    ["paddock", "Paddock", { list: "dl-pad" }],
+    ["nik", "NIK", { list: "dl-emp", on: (r, el, row) => { const e = empBy[String(el.value).trim()]; if (e) { r.nik = e[0]; r.nama = e[1]; row.querySelector('[data-k="nama"]').value = e[1]; } } }],
+    ["nama", "Nama", { w2: 1 }],
+    ["absen", "Kode Absensi", { select: ABSENSI, on: (r, el, row) => {
+      const hk = row.querySelector('[data-k="hk"]');
+      if (["K", "KL"].includes(r.absen) && !r.hk) { r.hk = 1; hk.value = 1; } else if (["M", "S", "C", "P1"].includes(r.absen)) { r.hk = ""; hk.value = ""; }
+    } }],
+    ["hk", "Jumlah HK", { type: "number" }],
+    ["unit", "No Unit", { list: "dl-unit" }],
+    ["wo", "No WO", {}],
+    ["implement", "No Implement", { list: "dl-imp" }],
+    ["hm", "Jumlah HM/KM", { type: "number" }],
+    ["output", "Output", { type: "number" }],
+    ["ket", "Keterangan", { w2: 1 }],
+  ];
+
+  const cell = (row, r, [k, label, o]) => {
+    let el;
+    if (o.select) {
+      el = h("select", { "data-k": k, disabled: !edit }, h("option", { value: "" }, ""), o.select.map((v) => h("option", { value: v, title: ABSENSI_LABEL[v] }, `${v}`)));
+      el.value = r[k] ?? "";
+    } else {
+      el = h("input", { "data-k": k, type: o.type === "number" ? "number" : "text", step: o.type === "number" ? "any" : null, inputmode: o.type === "number" ? "decimal" : null, list: o.list, value: r[k] ?? "", readonly: !edit, autocomplete: "off" });
+    }
+    const upd = () => { r[k] = o.type === "number" ? (el.value === "" ? "" : num(el.value)) : el.value; mark(); sums(); };
+    el.addEventListener(o.select ? "change" : "input", upd);
+    el.addEventListener("change", () => { r[k] = o.type === "number" ? (el.value === "" ? "" : num(el.value)) : el.value; o.on?.(r, el, row); mark(); sums(); });
+    return h("td", { "data-l": label, class: o.w2 ? "w2" : "" }, el);
+  };
+
+  const buildTable = (name, arr, cols, mk, foot) => {
+    const tb = h("tbody");
+    const draw = () => {
+      tb.replaceChildren(...arr.map((r, i) => {
+        const tr = h("tr");
+        tr.append(h("td", { class: "n" }, String(i + 1)), ...cols.map((c) => cell(tr, r, c)));
+        tr.append(h("td", { class: "x" }, edit ? h("button", { title: "Hapus baris", onclick: () => { arr.splice(i, 1); if (!arr.length) arr.push(mk()); mark(); draw(); sums(); } }, "✕") : null));
+        return tr;
+      }));
+    };
+    draw();
+    const wrap = h("div", { class: "ed-wrap" }, h("table", { class: "ed" },
+      h("thead", {}, h("tr", {}, h("th", {}, "No"), cols.map((c) => h("th", {}, c[1])), h("th", {}, ""))),
+      tb, h("tfoot", {}, foot())));
+    return { wrap, draw, add: () => { arr.push(mk()); mark(); draw(); tb.lastChild.querySelector("input,select")?.focus(); } };
+  };
+
+  const fo = {}; // sel total
+  const footOps = () => h("tr", {}, h("td", { colspan: 5, style: "text-align:right" }, "Total"), (fo.opsHk = h("td", {})), h("td", {}), (fo.opsOut = h("td", {})), h("td", { colspan: 3 }));
+  const footUn = () => h("tr", {}, h("td", { colspan: 5, style: "text-align:right" }, "Total"), (fo.unHk = h("td", {})), h("td", { colspan: 3 }), (fo.unHm = h("td", {})), (fo.unOut = h("td", {})), h("td", { colspan: 2 }));
+  const sums = () => { const t = totals(b); fo.opsHk.textContent = fmtNum(t.opsHk); fo.opsOut.textContent = fmtNum(t.opsOutput); fo.unHk.textContent = fmtNum(t.unitHk); fo.unHm.textContent = fmtNum(t.unitHm); fo.unOut.textContent = fmtNum(t.unitOutput); };
+
+  const T1 = buildTable("ops", b.ops, opCols, emptyOp, footOps);
+  const T2 = buildTable("units", b.units, unitCols, emptyUnit, footUn);
+  sums();
+
+  const field = (label, val, o = {}) => h("label", { class: "f" }, label, h("input", { value: val ?? "", readonly: o.ro ?? true, list: o.list, oninput: o.set ? (e) => { o.set(e.target.value); mark(); } : null }));
+
+  // ---- aksi
+  const persist = async () => {
+    const saved = await store.saveBkm(cleanBkm(b));
+    Object.assign(b, saved);
+    if (!b.ops.length) b.ops.push(emptyOp()); if (!b.units.length) b.units.push(emptyUnit());
+    dirty = false; return saved;
+  };
+  const btnSave = h("button", { class: "btn", onclick: async () => { try { await persist(); toast("Tersimpan."); render(); } catch (e) { toast(e.message, "err"); } } }, "Simpan");
+  const doAct = (action) => async () => {
+    let note = "";
+    if (action === "return") { note = prompt("Catatan pengembalian (alasan):") ; if (note === null) return; }
+    if (action === "submit") {
+      const w = validate(cleanBkm(b));
+      if (w.length && !confirm("Periksa dulu:\n\n• " + w.slice(0, 8).join("\n• ") + (w.length > 8 ? `\n… (+${w.length - 8})` : "") + "\n\nTetap ajukan?")) return;
+    }
+    try {
+      if (edit) await persist();
+      const out = await store.act(b, action, note);
+      cur = out; dirty = false; toast(`${ACTIONS[action].label} berhasil.`); render();
+    } catch (e) { toast(e.message, "err"); }
+  };
+  const bar = h("div", { class: "bar" }, stat,
+    h("button", { class: "btn", onclick: () => previewModal(cleanBkm(b)) }, "Pratinjau / Cetak"),
+    edit ? btnSave : null,
+    edit && canAct("submit", b, user) ? h("button", { class: "btn pri", onclick: doAct("submit") }, "Ajukan") : null,
+    ["check", "approve", "return"].filter((a) => canAct(a, b, user)).map((a) => h("button", { class: `btn ${a === "approve" ? "ok" : a === "return" ? "bad" : "pri"}`, onclick: doAct(a) }, ACTIONS[a].label)),
+    (user.role === "admin" || (user.role === "mandor" && b.status === "draft" && b.noBkm)) ? h("button", { class: "btn bad", onclick: async () => { if (confirm("Hapus BKM ini?")) { await store.deleteBkm(b.id); dirty = false; cur = null; go("#/"); } } }, "Hapus") : null);
+
+  // ---- bantu: salin dari BKM terakhir / muat kemandoran
+  const tools = edit ? h("div", { class: "row", style: "margin:0 0 8px" },
+    h("button", { class: "btn sm", onclick: () => {
+      const have = new Set(b.units.map((u) => u.nik));
+      const add = (master?.crews?.[b.mandorNik] || []).filter((n) => !have.has(n));
+      if (!add.length) return toast("Semua anggota kemandoran sudah ada.");
+      if (b.units.length === 1 && Object.values(b.units[0]).every((v) => v === "")) b.units.length = 0;
+      add.forEach((n) => b.units.push({ ...emptyUnit(), nik: n, nama: empBy[n]?.[1] || "", absen: "K", hk: 1 }));
+      mark(); T2.draw(); sums(); toast(`${add.length} anggota ditambahkan.`);
+    } }, "Muat anggota kemandoran"),
+    h("button", { class: "btn sm", onclick: async () => {
+      const prev = (await store.listBkm({ mandorNik: b.mandorNik, month: b.tanggal.slice(0, 7) })).filter((x) => x.tanggal < b.tanggal)[0]
+        || (await store.listBkm({ mandorNik: b.mandorNik, month: new Date(new Date(b.tanggal).setMonth(new Date(b.tanggal).getMonth() - 1)).toISOString().slice(0, 7) }))[0];
+      if (!prev) return toast("Belum ada BKM sebelumnya.", "err");
+      if (!confirm(`Salin pekerjaan & unit kerja dari BKM ${fmtDateShort(prev.tanggal)}? Isian saat ini diganti (output & HM dikosongkan).`)) return;
+      b.ops.splice(0, b.ops.length, ...prev.ops.map((o) => ({ ...o, hk: "", output: "", ket: "" })), ...(prev.ops.length ? [] : [emptyOp()]));
+      b.units.splice(0, b.units.length, ...prev.units.map((u) => ({ ...u, absen: "K", hk: 1, hm: "", output: "", ket: "" })), ...(prev.units.length ? [] : [emptyUnit()]));
+      mark(); T1.draw(); T2.draw(); sums(); toast("Disalin dari " + fmtDateShort(prev.tanggal));
+    } }, "Salin dari BKM sebelumnya")) : null;
+
+  main.append(...[dataLists(),
+    h("div", { class: "row sb", style: "margin-bottom:10px" }, h("div", {}, h("h1", {}, "BKM · " + fmtDate(b.tanggal)), h("a", { href: "#/", class: "muted" }, "← Daftar BKM")), h("span", { class: `badge ${b.status}` }, STATUS_LABEL[b.status])),
+    b.status === "returned" && b.returnNote ? h("div", { class: "banner bad" }, h("strong", {}, "Dikembalikan: "), b.returnNote) : null,
+    h("div", { class: "card hdr-grid" },
+      field("Divisi", b.divisi), field("Tanggal", fmtDate(b.tanggal)),
+      field("Front", b.front, { ro: !edit, list: "dl-front", set: (v) => (b.front = v) }),
+      field("Mandor", `${b.mandorNik} - ${b.mandorNama}`), field("No BKM", b.noBkm || "(otomatis saat disimpan)")),
+    tools,
+    h("div", { class: "sec-h" }, h("h2", {}, "Operation"), edit ? h("button", { class: "btn sm", onclick: T1.add }, "+ Baris") : null), T1.wrap,
+    h("div", { class: "sec-h" }, h("h2", {}, "Unit Kerja"), edit ? h("button", { class: "btn sm", onclick: T2.add }, "+ Baris") : null), T2.wrap,
+    h("p", { class: "muted", style: "font-size:12px;margin-top:10px" }, "Kode Absensi: K Kerja · KL Kerja Libur · M Mangkir · S Sakit · C Cuti · P1 Ijin Pribadi. Seluruh karyawan tetap harus dicantumkan sesuai aktual absensi; yang tidak tercatat otomatis dianggap Mangkir."),
+    b.history?.length ? h("details", { class: "muted", style: "font-size:13px" }, h("summary", {}, "Riwayat"), h("ul", {}, b.history.map((x) => h("li", {}, `${new Date(x.at).toLocaleString("id-ID")} – ${x.by}: ${ACTIONS[x.action]?.label || x.action}${x.note ? " (" + x.note + ")" : ""}`)))) : null,
+    bar].filter(Boolean));
+}
+
+// ------------------------------------------------------------------ pratinjau & cetak
+export function printBkm(b) {
+  $("#print-root").innerHTML = renderSheet(b);
+  setTimeout(() => window.print(), 50);
+}
+
+function previewModal(b) {
+  const holder = h("div", { class: "preview-scroll" });
+  holder.innerHTML = renderSheet(b);
+  const bg = h("div", { class: "modal-bg" }, h("div", { class: "modal" },
+    h("div", { class: "modal-h" }, h("strong", {}, "Pratinjau cetak · A4 Landscape"), h("span", { class: "muted", style: "font-size:13px" }, "Cetak → pilih “Simpan sebagai PDF” untuk unduh PDF"), h("div", { class: "sp" }),
+      h("button", { class: "btn pri", onclick: () => printBkm(b) }, "Cetak / PDF"), h("button", { class: "btn", onclick: () => bg.remove() }, "Tutup")), holder));
+  document.body.append(bg);
+  const page = $(".sheet-page", holder);
+  const fit = () => { const k = Math.min(1, (holder.clientWidth - 28) / page.offsetWidth); page.style.zoom = k; };
+  requestAnimationFrame(fit); window.addEventListener("resize", fit);
+  bg.addEventListener("click", (e) => { if (e.target === bg) bg.remove(); });
+}
+
+// ------------------------------------------------------------------ admin
+async function adminView(main) {
+  cur = null; dirty = false;
+  const tabs = ["Pengguna", "Master Data", "Pengaturan"];
+  const state = adminView.tab ?? 0;
+  const body = h("div");
+  main.append(h("h1", { style: "margin-bottom:10px" }, "Admin"),
+    h("div", { class: "tabs" }, tabs.map((t, i) => h("button", { class: i === state ? "on" : "", onclick: () => { adminView.tab = i; render(); } }, t))), body);
+  if (state === 0) await adminUsers(body); else if (state === 1) adminMaster(body); else await adminSettings(body);
+}
+
+async function adminUsers(body) {
+  const users = (await store.listUsers()).sort((a, b) => a.role.localeCompare(b.role) || a.nama.localeCompare(b.nama));
+  const have = new Set(users.map((u) => u.nik));
+  const missing = (master?.mandors || []).filter((m) => !have.has(m.nik));
+  const divs = [...new Set((master?.mandors || []).map((m) => m.divisi).filter(Boolean))];
+
+  const f = { nik: h("input", { placeholder: "NIK" }), nama: h("input", { placeholder: "Nama" }), role: h("select", {}, Object.entries(ROLE_LABEL).map(([k, v]) => h("option", { value: k }, v))),
+    divisi: h("input", { list: "dl-div", placeholder: "Divisi" }), front: h("input", { placeholder: "Front (opsional)" }), pw: h("input", { placeholder: "Password awal", type: "text" }) };
+  f.nik.addEventListener("change", () => { const e = (master?.employees || []).find((x) => x[0] === f.nik.value.trim()); if (e) { f.nama.value = e[1]; f.divisi.value = e[3]; } });
+  const bulkPw = h("input", { placeholder: "Password awal semua (min. 6)", style: "min-width:220px" });
+
+  body.append(...[
+    h("datalist", { id: "dl-div" }, divs.map((d) => h("option", { value: d }))),
+    h("div", { class: "card" }, h("h2", { style: "margin-bottom:10px" }, "Buat akun"),
+      h("div", { class: "row" }, f.nik, f.nama, f.role, f.divisi, f.front, f.pw,
+        h("button", { class: "btn pri", onclick: async () => {
+          try { await store.createUser({ nik: f.nik.value.trim(), nama: f.nama.value.trim(), role: f.role.value, divisi: f.divisi.value.trim(), front: f.front.value.trim(), password: f.pw.value });
+            toast("Akun dibuat."); render(); } catch (e) { toast(e.message, "err"); }
+        } }, "Buat")),
+      h("p", { class: "muted", style: "font-size:12px;margin:8px 0 0" }, "Asisten & Manager wajib mengisi Divisi (hanya melihat/menyetujui BKM divisinya). Admin tidak perlu divisi.")),
+    missing.length ? h("div", { class: "card row" }, h("strong", {}, `${missing.length} mandor di Master Data belum punya akun`), bulkPw,
+      h("button", { class: "btn pri", onclick: async (ev) => {
+        if (bulkPw.value.length < 6) return toast("Isi password awal (min. 6 karakter).", "err");
+        ev.target.disabled = true; let ok = 0;
+        for (const m of missing) { try { await store.createUser({ nik: m.nik, nama: m.nama, role: "mandor", divisi: m.divisi, front: m.front, password: bulkPw.value }); ok++; } catch (e) { toast(`${m.nama}: ${e.message}`, "err"); } }
+        toast(`${ok} akun mandor dibuat.`); render();
+      } }, "Buat akun semua mandor")) : null,
+    h("table", { class: "list" }, h("thead", {}, h("tr", {}, ["NIK", "Nama", "Role", "Divisi", "Front", "Aktif"].map((t) => h("th", {}, t)))),
+      h("tbody", {}, users.map((u) => h("tr", {}, h("td", {}, u.nik), h("td", {}, u.nama), h("td", {}, ROLE_LABEL[u.role]), h("td", {}, u.divisi), h("td", {}, u.front),
+        h("td", {}, h("input", { type: "checkbox", checked: u.active !== false, onchange: (e) => store.updateUser(u.uid, { active: e.target.checked }).then(() => toast("Diperbarui.")).catch((x) => toast(x.message, "err")) }))))))].filter(Boolean));
+}
+
+function adminMaster(body) {
+  const m = master;
+  const info = m ? h("p", {}, `Master aktif: ${m.mandors?.length || 0} mandor · ${m.employees?.length || 0} karyawan · ${m.operations?.length || 0} kode operasi · ${m.paddocks?.length || 0} paddock · ${m.units?.length || 0} unit · ${m.implements?.length || 0} implement`, h("br"), h("span", { class: "muted" }, `Sumber: ${m.source || "-"} · dibuat ${m.generated || "-"}`)) : h("p", { class: "banner warn" }, "Master Data belum diimpor.");
+  const bar = h("i"); const prog = h("div", { class: "progress", style: "display:none;margin-top:10px" }, bar);
+  const file = h("input", { type: "file", accept: "application/json,.json" });
+  body.append(h("div", { class: "card" }, h("h2", { style: "margin-bottom:8px" }, "Master Data"), info,
+    h("p", { class: "muted", style: "font-size:13px" }, "Buat file master.json dari Excel database dengan: python3 tools/build_master.py <file.xlsx> private/master.json. Impor ulang tiap kali daftar karyawan/kemandoran/paddock berubah."),
+    h("div", { class: "row" }, file, h("button", { class: "btn pri", onclick: async () => {
+      if (!file.files[0]) return toast("Pilih file master.json.", "err");
+      try {
+        const data = JSON.parse(await file.files[0].text());
+        if (!data.mandors || !data.employees) throw new Error("Format master.json tidak dikenali.");
+        prog.style.display = ""; await store.importMaster(data, (p) => (bar.style.width = `${p * 100}%`));
+        master = await store.loadMaster(); toast("Master Data diimpor."); render();
+      } catch (e) { toast(e.message, "err"); }
+    } }, "Impor ke database")), prog));
+}
+
+async function adminSettings(body) {
+  const divs = [...new Set([...(master?.mandors || []).map((m) => m.divisi), ...Object.keys(settings.divCodes || {})].filter(Boolean))];
+  const inputs = Object.fromEntries(divs.map((d) => [d, h("input", { value: settings.divCodes?.[d] || "", style: "width:70px", maxlength: 3 })]));
+  body.append(h("div", { class: "card" }, h("h2", { style: "margin-bottom:8px" }, "Kode divisi untuk nomor BKM"),
+    h("p", { class: "muted", style: "font-size:13px" }, "Format: BKM-G-<kode>-<urut 6 digit>, mis. BKM-G-01-000025. Urutan berjalan per kode divisi."),
+    divs.map((d) => h("div", { class: "row", style: "margin:6px 0" }, h("span", { style: "min-width:240px" }, d), inputs[d])),
+    h("button", { class: "btn pri", style: "margin-top:8px", onclick: async () => {
+      settings = { ...settings, divCodes: Object.fromEntries(divs.map((d) => [d, inputs[d].value.trim()]).filter(([, v]) => v)) };
+      try { await store.saveSettings(settings); toast("Disimpan."); } catch (e) { toast(e.message, "err"); }
+    } }, "Simpan"),
+    store.mode === "demo" ? h("button", { class: "btn bad", style: "margin:8px 0 0 8px", onclick: async () => { if (confirm("Hapus semua data demo di browser ini?")) { await store.resetDemo(); location.reload(); } } }, "Reset data demo") : null));
+}

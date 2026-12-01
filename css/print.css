@@ -1,0 +1,43 @@
+/* Lembar BKM: A4 landscape. Dipakai untuk pratinjau layar dan cetak. */
+@page { size: A4 landscape; margin: 5mm 8mm; }
+
+.sheet-page { position: relative; width: 281mm; background: #fff; color: #000; font-family: Calibri, "Segoe UI", Arial, sans-serif; }
+table.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 7.4pt; line-height: 1.15; }
+table.sheet td { border: 0.6pt solid #000; padding: 0 1.2mm; height: 3.75mm; text-align: center; vertical-align: middle; overflow: hidden; white-space: nowrap; text-overflow: clip; }
+table.sheet td.l { text-align: left; }
+table.sheet td.nb { border: 0; }
+table.sheet tr.gap td { height: 1.8mm; border: 0; padding: 0; }
+table.sheet tr.gap2 td { height: 0.8mm; border: 0; padding: 0; }
+
+tr.co td { font-weight: 700; font-size: 10pt; height: 4.8mm; }
+tr.ttl td { font-weight: 700; font-size: 12pt; height: 5.6mm; }
+tr.hd td { border: 0; text-align: left; font-weight: 700; height: 4.4mm; font-size: 8pt; }
+tr.hd td.c { text-align: center; padding: 0; }
+tr.hd td.val { font-weight: 400; border-bottom: 0.4pt dotted #555; }
+
+tr.band td { background: #002060; color: #fff; font-weight: 700; font-size: 8pt; border: 0; height: 4.2mm; }
+tr.th td { background: #002060; color: #fff; font-weight: 700; white-space: normal; height: 4.2mm; line-height: 1.05; }
+tr.tot td { background: #D9E2F3; font-weight: 700; }
+
+tr.sgh td, tr.sgr td { font-weight: 700; }
+tr.sgh td.note { font-weight: 400; text-align: left; border: 0; vertical-align: top; padding-left: 2mm; white-space: normal; height: auto; }
+tr.sgb td.sgc { height: 13mm; padding: 0; vertical-align: bottom; }
+tr.sgb td.note { text-align: left; vertical-align: top; white-space: normal; border: 0; padding-left: 2mm; }
+.sg { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; padding-bottom: 0.8mm; }
+.sg-name { font-weight: 700; font-size: 7.6pt; }
+.sg-meta { font-size: 6pt; color: #444; }
+tr.sgr td { border-top: 0; }
+
+.wm { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 120pt; font-weight: 800; color: rgba(0,0,0,.055); transform: rotate(-24deg); pointer-events: none; z-index: 2; }
+
+/* ----- Cetak: hanya #print-root yang tampil ----- */
+#print-root { display: none; }
+@media print {
+  html, body { background: #fff !important; }
+  body > *:not(#print-root) { display: none !important; }
+  #print-root { display: block !important; }
+  .sheet-page { width: 100%; }
+  table.sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .wm { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  table.sheet tr { break-inside: avoid; }
+}
