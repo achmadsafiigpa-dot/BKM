@@ -8,7 +8,7 @@ const app = $("#app");
 let user = null, master = null, settings = { divCodes: DEFAULT_DIV_CODES };
 let cur = null;              // BKM yang sedang dibuka di editor
 let dirty = false;
-const listState = { month: todayISO().slice(0, 7), status: "todo", divisi: "" };
+const listState = { month: todayISO().slice(0, 7), status: "", divisi: "", mandorNik: "" };
 const ROLE_LABEL = { mandor: "Mandor", asisten: "Asisten", manager: "Manager", admin: "Admin" };
 
 // ------------------------------------------------------------------ boot
@@ -28,10 +28,12 @@ const go = (hash) => { if (location.hash === hash) render(); else location.hash 
 async function render() {
   if (!user) return loginView();
   const [, route, arg] = (location.hash || "#/").split("/");
-  const nav = [["", "BKM"], ...(user.role === "admin" ? [["admin", "Admin"]] : [])];
+  const nav = [
+    ["", user.role === "admin" ? "Rekap BKM" : "BKM"],
+    ...(user.role === "admin" ? [["admin", "Admin"]] : [])
+  ];
   const main = h("main");
   app.replaceChildren(
-    store.mode === "demo" ? h("div", { class: "demo-banner" }, "MODE DEMO – data hanya tersimpan di browser ini. Isi js/config.js dengan konfigurasi Firebase untuk mode sebenarnya.") : null,
     h("div", { class: "top" },
       h("div", { class: "brand" }, "Buku Kerja Mandor", h("small", {}, COMPANY)),
       h("nav", {}, nav.map(([r, l]) => h("a", { href: `#/${r}`, class: (route || "") === r ? "on" : "" }, l))),
@@ -50,7 +52,7 @@ async function render() {
 // ------------------------------------------------------------------ login
 function loginView() {
   const err = h("div", { class: "banner bad", style: "display:none" });
-  const nik = h("input", { name: "nik", autocomplete: "username", required: true, inputmode: "text", placeholder: "mis. 20250902588" });
+  const nik = h("input", { name: "nik", autocomplete: "username", required: true, inputmode: "text", placeholder: "Masukkan NIK" });
   const pw = h("input", { name: "pw", type: "password", autocomplete: "current-password", required: true });
   const btn = h("button", { class: "btn pri", type: "submit" }, "Masuk");
   const form = h("form", { onsubmit: async (e) => {
@@ -58,8 +60,7 @@ function loginView() {
     try { await store.login(nik.value, pw.value); } catch (x) { err.textContent = x.message; err.style.display = ""; btn.disabled = false; }
   } }, err, h("label", { class: "f" }, "NIK", nik), h("label", { class: "f" }, "Password", pw), btn);
   app.replaceChildren(h("div", { class: "login" },
-    h("div", { class: "card" }, h("h1", {}, "Buku Kerja Mandor"), h("p", { class: "muted", style: "text-align:center;margin:4px 0 0" }, COMPANY), form,
-      store.mode === "demo" ? h("p", { class: "muted", style: "font-size:12px;margin-top:14px" }, "Mode demo: password “demo”. Akun staf: admin, asisten, manager.") : null)));
+    h("div", { class: "card" }, h("h1", {}, "Buku Kerja Mandor"), h("p", { class: "muted", style: "text-align:center;margin:4px 0 0" }, COMPANY), form)));
   nik.focus();
 }
 
@@ -76,24 +77,93 @@ function passwordModal() {
   document.body.append(bg); p1.focus();
 }
 
-// ------------------------------------------------------------------ daftar BKM
+// ------------------------------------------------------------------ export CSV / Excel-compatible rekap
+function exportRekapCsv(rows, filename) {
+  const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const headers = [
+    "Tanggal", "No BKM", "NIK Mandor", "Nama Mandor", "Divisi", "Front",
+    "Status", "Total HK Operation", "Total Output Operation",
+    "Total HK Unit", "Total HM/KM Unit", "Total Output Unit"
+  ];
+  const lines = [
+    headers.map(esc).join(";"),
+    ...rows.map((b) => {
+      const t = totals(b);
+      return [
+        b.tanggal, b.noBkm || "", b.mandorNik || "", b.mandorNama || "",
+        b.divisi || "", b.front || "", STATUS_LABEL[b.status] || b.status,
+        t.opsHk, t.opsOutput, t.unitHk, t.unitHm, t.unitOutput
+      ].map(esc).join(";");
+    })
+  ];
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = h("a", { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ------------------------------------------------------------------ daftar & rekap BKM
 async function listView(main) {
   cur = null; dirty = false;
   const isMandor = user.role === "mandor", isAdmin = user.role === "admin";
+  if (!isAdmin && !listState.status) listState.status = "todo";
+
   const q = { month: listState.month };
-  if (isMandor) q.mandorNik = user.nik; else if (!isAdmin) q.divisi = user.divisi; else if (listState.divisi) q.divisi = listState.divisi;
+  if (isMandor) q.mandorNik = user.nik;
+  else if (!isAdmin) q.divisi = user.divisi;
+  else {
+    if (listState.divisi) q.divisi = listState.divisi;
+    if (listState.mandorNik) q.mandorNik = listState.mandorNik;
+  }
+
   let rows = await store.listBkm(q);
-  if (listState.status === "todo") rows = rows.filter((b) => (user.role === "asisten" ? ["submitted"] : user.role === "manager" ? ["submitted", "checked"] : isMandor ? ["draft", "returned"] : ["submitted", "checked"]).includes(b.status));
-  else if (listState.status) rows = rows.filter((b) => b.status === listState.status);
+  if (listState.status === "todo") {
+    rows = rows.filter((b) => (
+      user.role === "asisten" ? ["submitted"] :
+      user.role === "manager" ? ["submitted", "checked"] :
+      isMandor ? ["draft", "returned"] :
+      ["submitted", "checked"]
+    ).includes(b.status));
+  } else if (listState.status) {
+    rows = rows.filter((b) => b.status === listState.status);
+  }
 
   const month = h("input", { type: "month", value: listState.month, onchange: (e) => { listState.month = e.target.value; render(); } });
   const status = h("select", { onchange: (e) => { listState.status = e.target.value; render(); } },
-    h("option", { value: "todo" }, isMandor ? "Perlu dilengkapi" : "Perlu tindakan"), h("option", { value: "" }, "Semua status"),
+    h("option", { value: "" }, "Semua status"),
+    h("option", { value: "todo" }, isMandor ? "Perlu dilengkapi" : "Perlu tindakan"),
     Object.entries(STATUS_LABEL).map(([k, v]) => h("option", { value: k }, v)));
   status.value = listState.status;
+
   const divs = [...new Set((master?.mandors || []).map((m) => m.divisi).filter(Boolean))];
-  const divSel = isAdmin ? h("select", { onchange: (e) => { listState.divisi = e.target.value; render(); } }, h("option", { value: "" }, "Semua divisi"), divs.map((d) => h("option", { value: d }, d))) : null;
+  const divSel = isAdmin
+    ? h("select", { onchange: (e) => { listState.divisi = e.target.value; listState.mandorNik = ""; render(); } },
+        h("option", { value: "" }, "Semua divisi"),
+        divs.map((d) => h("option", { value: d }, d)))
+    : null;
   if (divSel) divSel.value = listState.divisi;
+
+  const mandorList = (master?.mandors || []).filter((m) => !listState.divisi || m.divisi === listState.divisi);
+  const mandorSel = isAdmin
+    ? h("select", { onchange: (e) => { listState.mandorNik = e.target.value; render(); } },
+        h("option", { value: "" }, "Semua mandor"),
+        mandorList.map((m) => h("option", { value: m.nik }, `${m.nama} (${m.nik})`)))
+    : null;
+  if (mandorSel) mandorSel.value = listState.mandorNik;
+
+  const exportBtn = isAdmin
+    ? h("button", {
+        class: "btn",
+        onclick: () => {
+          if (!rows.length) return toast("Tidak ada data untuk diekspor.", "err");
+          exportRekapCsv(rows, `rekap-bkm-${listState.month}.csv`);
+          toast("Rekap BKM berhasil diunduh.");
+        }
+      }, "Export Rekap")
+    : null;
 
   const newDate = h("input", { type: "date", value: todayISO() });
   const create = isMandor ? h("div", { class: "card row" },
@@ -106,9 +176,40 @@ async function listView(main) {
     } }, "Buka / Buat BKM"),
     h("span", { class: "muted", style: "font-size:13px" }, "Satu BKM per mandor per tanggal. Anggota kemandoran otomatis dimuat.")) : null;
 
+  // Ringkasan rekap untuk Admin
+  const recSummary = rows.reduce((acc, b) => {
+    const t = totals(b);
+    acc.doc += 1;
+    acc.hk += num(t.unitHk);
+    acc.hm += num(t.unitHm);
+    acc.out += num(t.unitOutput);
+    if (b.status === "submitted") acc.submitted += 1;
+    if (b.status === "checked") acc.checked += 1;
+    if (b.status === "approved") acc.approved += 1;
+    return acc;
+  }, { doc: 0, hk: 0, hm: 0, out: 0, submitted: 0, checked: 0, approved: 0 });
+
+  const adminSummaryCard = isAdmin ? h("div", { class: "card row sb", style: "margin-bottom:12px;gap:16px" },
+    h("div", { class: "row", style: "gap:18px" },
+      h("div", {}, h("div", { class: "muted", style: "font-size:12px" }, "Total BKM"), h("strong", {}, String(recSummary.doc))),
+      h("div", {}, h("div", { class: "muted", style: "font-size:12px" }, "Diajukan"), h("strong", {}, String(recSummary.submitted))),
+      h("div", {}, h("div", { class: "muted", style: "font-size:12px" }, "Diperiksa Asisten"), h("strong", {}, String(recSummary.checked))),
+      h("div", {}, h("div", { class: "muted", style: "font-size:12px" }, "Disetujui"), h("strong", {}, String(recSummary.approved))),
+      h("div", {}, h("div", { class: "muted", style: "font-size:12px" }, "Total HK Unit"), h("strong", {}, fmtNum(recSummary.hk))),
+      h("div", {}, h("div", { class: "muted", style: "font-size:12px" }, "Total HM/KM"), h("strong", {}, fmtNum(recSummary.hm))),
+      h("div", {}, h("div", { class: "muted", style: "font-size:12px" }, "Total Output"), h("strong", {}, fmtNum(recSummary.out)))
+    )
+  ) : null;
+
   main.append(...[
-    h("div", { class: "row sb", style: "margin-bottom:12px" }, h("div", {}, h("h1", {}, "Daftar BKM"), h("span", { class: "muted" }, `${BULAN[+listState.month.slice(5) - 1]} ${listState.month.slice(0, 4)} · ${rows.length} dokumen`)),
-      h("div", { class: "row" }, divSel, status, month)),
+    h("div", { class: "row sb", style: "margin-bottom:12px" },
+      h("div", {},
+        h("h1", {}, isAdmin ? "Rekap Inputan BKM Mandor" : "Daftar BKM"),
+        h("span", { class: "muted" }, `${BULAN[+listState.month.slice(5) - 1]} ${listState.month.slice(0, 4)} · ${rows.length} dokumen`)
+      ),
+      h("div", { class: "row" }, divSel, mandorSel, status, month, exportBtn)
+    ),
+    adminSummaryCard,
     create,
     rows.length ? h("table", { class: "list" },
       h("thead", {}, h("tr", {}, ["Tanggal", "No BKM", "Mandor", "Divisi", "Front", "Total HK", "Status"].map((t, i) => h("th", { class: (i > 2 && i < 6 ? "hm " : "") + (i === 5 ? "r" : "") }, t)))),
@@ -225,7 +326,7 @@ async function editorView(main, id) {
   const btnSave = h("button", { class: "btn", onclick: async () => { try { await persist(); toast("Tersimpan."); render(); } catch (e) { toast(e.message, "err"); } } }, "Simpan");
   const doAct = (action) => async () => {
     let note = "";
-    if (action === "return") { note = prompt("Catatan pengembalian (alasan):") ; if (note === null) return; }
+    if (action === "return") { note = prompt("Catatan pengembalian (alasan):"); if (note === null) return; }
     if (action === "submit") {
       const w = validate(cleanBkm(b));
       if (w.length && !confirm("Periksa dulu:\n\n• " + w.slice(0, 8).join("\n• ") + (w.length > 8 ? `\n… (+${w.length - 8})` : "") + "\n\nTetap ajukan?")) return;
@@ -367,6 +468,5 @@ async function adminSettings(body) {
     h("button", { class: "btn pri", style: "margin-top:8px", onclick: async () => {
       settings = { ...settings, divCodes: Object.fromEntries(divs.map((d) => [d, inputs[d].value.trim()]).filter(([, v]) => v)) };
       try { await store.saveSettings(settings); toast("Disimpan."); } catch (e) { toast(e.message, "err"); }
-    } }, "Simpan"),
-    store.mode === "demo" ? h("button", { class: "btn bad", style: "margin:8px 0 0 8px", onclick: async () => { if (confirm("Hapus semua data demo di browser ini?")) { await store.resetDemo(); location.reload(); } } }, "Reset data demo") : null));
+    } }, "Simpan")));
 }
