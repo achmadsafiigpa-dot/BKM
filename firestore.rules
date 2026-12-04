@@ -35,7 +35,11 @@ service cloud.firestore {
           .hasOnly(['status', 'updatedAt', 'history', 'checkedBy', 'checkedAt', 'approvedBy', 'approvedAt', 'returnNote']);
       }
 
+      // Baca daftar dan detail BKM sesuai role
       allow read: if active() && (isAdmin() || mandorOwns(resource.data) || sameDiv(resource.data));
+
+      // Cek keberadaan BKM yang belum ada (sebelum dibuat oleh mandor)
+      allow get: if active() && resource == null;
 
       // Mandor membuat BKM miliknya sendiri; id dokumen = <NIK>_<tanggal> (satu BKM per mandor per hari).
       allow create: if active() && role() == 'mandor'
