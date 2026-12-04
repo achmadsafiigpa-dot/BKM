@@ -2,7 +2,7 @@
 // Project settings > General > Your apps > Web app > "SDK setup and configuration" > Config.
 // Selama apiKey masih kosong, aplikasi berjalan dalam MODE DEMO (data hanya di browser, untuk uji coba).
 export const firebaseConfig = {
-  apiKey: "",
+  apiKey: "AIzaSyCjofVLb5FKGL33igmkm5y2llWnQtPDiZo",
   authDomain: "",
   projectId: "",
   storageBucket: "",
