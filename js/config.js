@@ -3,11 +3,12 @@
 // Selama apiKey masih kosong, aplikasi berjalan dalam MODE DEMO (data hanya di browser, untuk uji coba).
 export const firebaseConfig = {
   apiKey: "AIzaSyCjofVLb5FKGL33igmkm5y2llWnQtPDiZo",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  authDomain: "bkm-gpa.firebaseapp.com",
+  projectId: "bkm-gpa",
+  storageBucket: "bkm-gpa.firebasestorage.app",
+  messagingSenderId: "977572966404",
+  appId: "1:977572966404:web:3bd79d124ff7753e698551",
+  measurementId: "G-NY9S105N3Z"
 };
 
 // Domain email "bawaan" untuk login pakai NIK: NIK@bkm.gpa.local (tidak perlu email asli).
