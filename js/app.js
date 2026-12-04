@@ -409,6 +409,111 @@ async function adminView(main) {
   if (state === 0) await adminUsers(body); else if (state === 1) adminMaster(body); else await adminSettings(body);
 }
 
+function checkPasswordModal(u) {
+  const pwVal = u.password || u.initialPassword || u.pass || "";
+  const hasStoredPw = Boolean(pwVal);
+  const shown = h("input", {
+    type: "text",
+    value: hasStoredPw ? pwVal : "(Password terenkripsi / tidak tersimpan di profil)",
+    readonly: true,
+    style: "font-family:monospace"
+  });
+  const newPw = h("input", {
+    type: "text",
+    autocomplete: "new-password",
+    placeholder: "Kosongkan jika hanya cek, atau isi password baru (min. 6)"
+  });
+
+  const bg = h("div", { class: "modal-bg" }, h("div", { class: "modal sm" },
+    h("h2", {}, `Cek Password · ${u.nama}`),
+    h("p", { class: "muted", style: "font-size:13px;margin:6px 0 12px" }, `NIK: ${u.nik} · Role: ${ROLE_LABEL[u.role] || u.role}`),
+    h("label", { class: "f", style: "margin-bottom:10px" }, "Password / Status", shown),
+    h("label", { class: "f", style: "margin-bottom:14px" }, "Set Password Baru (opsional)", newPw),
+    h("div", { class: "row", style: "justify-content:space-between" },
+      h("button", {
+        class: "btn sm",
+        onclick: async () => {
+          if (!hasStoredPw) return toast("Tidak ada teks password tersimpan untuk disalin.", "err");
+          try { await navigator.clipboard.writeText(pwVal); toast("Password disalin."); } catch { toast("Gagal menyalin.", "err"); }
+        }
+      }, "Salin"),
+      h("div", { class: "row" },
+        h("button", { class: "btn", onclick: () => bg.remove() }, "Tutup"),
+        h("button", {
+          class: "btn pri",
+          onclick: async () => {
+            const val = newPw.value.trim();
+            if (!val) return bg.remove();
+            if (val.length < 6) return toast("Minimal 6 karakter.", "err");
+            try {
+              const patch = { password: val };
+              if (typeof store.resetUserPassword === "function") await store.resetUserPassword(u.uid, val);
+              else await store.updateUser(u.uid, patch);
+              toast("Password diperbarui.");
+              bg.remove();
+              render();
+            } catch (e) { toast(e.message, "err"); }
+          }
+        }, "Simpan")
+      )
+    )
+  ));
+  document.body.append(bg);
+}
+
+function editUserModal(u, divs) {
+  const nikIn = h("input", { value: u.nik || "", required: true });
+  const namaIn = h("input", { value: u.nama || "", required: true });
+  const roleSel = h("select", {}, Object.entries(ROLE_LABEL).map(([k, v]) => h("option", { value: k }, v)));
+  roleSel.value = u.role || "mandor";
+  const divIn = h("input", { list: "dl-div", value: u.divisi || "", placeholder: "Divisi" });
+  const frontIn = h("input", { value: u.front || "", placeholder: "Front (opsional)" });
+  const pwIn = h("input", { type: "text", placeholder: "Kosongkan jika tidak diubah" });
+
+  const bg = h("div", { class: "modal-bg" }, h("div", { class: "modal sm" },
+    h("h2", {}, "Edit Pengguna"),
+    h("div", { style: "display:grid;gap:10px;margin:12px 0" },
+      h("label", { class: "f" }, "NIK", nikIn),
+      h("label", { class: "f" }, "Nama", namaIn),
+      h("label", { class: "f" }, "Role", roleSel),
+      h("label", { class: "f" }, "Divisi", divIn),
+      h("label", { class: "f" }, "Front", frontIn),
+      h("label", { class: "f" }, "Reset Password (opsional)", pwIn)
+    ),
+    h("div", { class: "row", style: "justify-content:flex-end" },
+      h("button", { class: "btn", onclick: () => bg.remove() }, "Batal"),
+      h("button", {
+        class: "btn pri",
+        onclick: async () => {
+          const roleVal = roleSel.value;
+          const divVal = divIn.value.trim();
+          if ((roleVal === "asisten" || roleVal === "manager") && !divVal) {
+            return toast("Asisten & Manager wajib mengisi Divisi.", "err");
+          }
+          const patch = {
+            nik: nikIn.value.trim(),
+            nama: namaIn.value.trim(),
+            role: roleVal,
+            divisi: roleVal === "admin" ? "" : divVal,
+            front: frontIn.value.trim()
+          };
+          if (pwIn.value.trim()) {
+            if (pwIn.value.trim().length < 6) return toast("Password minimal 6 karakter.", "err");
+            patch.password = pwIn.value.trim();
+          }
+          try {
+            await store.updateUser(u.uid, patch);
+            toast("Pengguna diperbarui.");
+            bg.remove();
+            render();
+          } catch (e) { toast(e.message, "err"); }
+        }
+      }, "Simpan")
+    )
+  ));
+  document.body.append(bg);
+}
+
 async function adminUsers(body) {
   const users = (await store.listUsers()).sort((a, b) => a.role.localeCompare(b.role) || a.nama.localeCompare(b.nama));
   const have = new Set(users.map((u) => u.nik));
@@ -436,9 +541,20 @@ async function adminUsers(body) {
         for (const m of missing) { try { await store.createUser({ nik: m.nik, nama: m.nama, role: "mandor", divisi: m.divisi, front: m.front, password: bulkPw.value }); ok++; } catch (e) { toast(`${m.nama}: ${e.message}`, "err"); } }
         toast(`${ok} akun mandor dibuat.`); render();
       } }, "Buat akun semua mandor")) : null,
-    h("table", { class: "list" }, h("thead", {}, h("tr", {}, ["NIK", "Nama", "Role", "Divisi", "Front", "Aktif"].map((t) => h("th", {}, t)))),
-      h("tbody", {}, users.map((u) => h("tr", {}, h("td", {}, u.nik), h("td", {}, u.nama), h("td", {}, ROLE_LABEL[u.role]), h("td", {}, u.divisi), h("td", {}, u.front),
-        h("td", {}, h("input", { type: "checkbox", checked: u.active !== false, onchange: (e) => store.updateUser(u.uid, { active: e.target.checked }).then(() => toast("Diperbarui.")).catch((x) => toast(x.message, "err")) }))))))].filter(Boolean));
+    h("table", { class: "list" },
+      h("thead", {}, h("tr", {}, ["NIK", "Nama", "Role", "Divisi", "Front", "Aktif", "Aksi"].map((t) => h("th", {}, t)))),
+      h("tbody", {}, users.map((u) => h("tr", {},
+        h("td", {}, u.nik),
+        h("td", {}, u.nama),
+        h("td", {}, ROLE_LABEL[u.role]),
+        h("td", {}, u.divisi),
+        h("td", {}, u.front),
+        h("td", {}, h("input", { type: "checkbox", checked: u.active !== false, onchange: (e) => store.updateUser(u.uid, { active: e.target.checked }).then(() => toast("Diperbarui.")).catch((x) => toast(x.message, "err")) })),
+        h("td", {}, h("div", { class: "row", style: "gap:6px" },
+          h("button", { class: "btn sm", onclick: () => editUserModal(u, divs) }, "Edit"),
+          h("button", { class: "btn sm", onclick: () => checkPasswordModal(u) }, "Cek Password")
+        ))
+      ))))].filter(Boolean));
 }
 
 function adminMaster(body) {
