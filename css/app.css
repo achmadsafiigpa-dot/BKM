@@ -133,3 +133,8 @@ table.ed tfoot td { background: #D9E2F3; color: #000; font-weight: 700; padding:
   .ed-wrap { overflow: visible; }
   table.list .hm { display: none; }
 }
+
+/* ---------- pilihan massal & textarea ---------- */
+table.list td.ck, table.list th:first-child { width: 34px; padding-right: 0; }
+textarea { border: 1px solid var(--line); background: var(--card); border-radius: 7px; padding: 7px 9px; width: 100%; }
+details.card > summary { list-style-position: inside; }

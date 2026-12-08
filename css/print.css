@@ -41,3 +41,9 @@ tr.sgr td { border-top: 0; }
   .wm { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   table.sheet tr { break-inside: avoid; }
 }
+
+/* Cetak massal: tiap BKM satu halaman */
+@media print {
+  #print-root .sheet-page { break-after: page; }
+  #print-root .sheet-page:last-child { break-after: auto; }
+}
