@@ -3,12 +3,16 @@ import { $, $$, h, toast, todayISO, fmtDate, fmtDateShort, fmtNum, num, BULAN, S
 import { ABSENSI, ABSENSI_LABEL, UOM, DEFAULT_DIV_CODES, COMPANY } from "./config.js";
 import { bkmId, newBkm, emptyOp, emptyUnit, cleanBkm, totals, validate, canAct, canEdit, ACTIONS } from "./model.js";
 import { renderSheet } from "./sheet.js";
+import { exportDetailCsv } from "./export.js";
+import { darView } from "./dar.js";
+import { adminMasterEditor } from "./master-admin.js";
 
 const app = $("#app");
 let user = null, master = null, settings = { divCodes: DEFAULT_DIV_CODES };
 let cur = null;              // BKM yang sedang dibuka di editor
 let dirty = false;
 const listState = { month: todayISO().slice(0, 7), status: "", divisi: "", mandorNik: "" };
+const sel = new Set();       // id BKM yang dipilih di daftar (untuk proses & cetak massal)
 const ROLE_LABEL = { mandor: "Mandor", asisten: "Asisten", manager: "Manager", admin: "Admin" };
 
 // ------------------------------------------------------------------ boot
@@ -30,6 +34,7 @@ async function render() {
   const [, route, arg] = (location.hash || "#/").split("/");
   const nav = [
     ["", user.role === "admin" ? "Rekap BKM" : "BKM"],
+    ["dar", "Daily Activity"],
     ...(user.role === "admin" ? [["admin", "Admin"]] : [])
   ];
   const main = h("main");
@@ -44,6 +49,10 @@ async function render() {
     main);
   try {
     if (route === "bkm") await editorView(main, decodeURIComponent(arg));
+    else if (route === "dar") {
+      cur = null;
+      await darView(main, arg ? decodeURIComponent(arg) : "", { user, master, go, render, setDirty: (v) => { dirty = v; } });
+    }
     else if (route === "admin" && user.role === "admin") await adminView(main);
     else await listView(main);
   } catch (e) { console.error(e); main.append(h("div", { class: "banner bad" }, e.message)); }
@@ -109,7 +118,7 @@ function exportRekapCsv(rows, filename) {
 async function listView(main) {
   cur = null; dirty = false;
   const isMandor = user.role === "mandor", isAdmin = user.role === "admin";
-  if (!isAdmin && !listState.status) listState.status = "todo";
+  if (!isAdmin && !listState.touched) { listState.status = "todo"; listState.touched = true; }  // default "Perlu tindakan" hanya saat pertama dibuka
 
   const q = { month: listState.month };
   if (isMandor) q.mandorNik = user.nik;
@@ -165,6 +174,42 @@ async function listView(main) {
       }, "Export Rekap")
     : null;
 
+  // ---- pilihan massal: periksa / setujui / cetak / unduh detail
+  for (const id of [...sel]) if (!rows.some((b) => b.id === id)) sel.delete(id);
+  const picked = () => rows.filter((b) => sel.has(b.id));
+  const selInfo = h("span", { class: "muted", style: "font-size:13px;margin-right:auto" });
+  const mkAct = (action, cls) => h("button", { class: `btn sm ${cls}`, "data-act": action, onclick: () => batchAct(action) }, `${ACTIONS[action].label} Terpilih`);
+  const actBtns = ["check", "approve"].filter((a) => ACTIONS[a].roles.includes(user.role)).map((a) => mkAct(a, a === "approve" ? "ok" : "pri"));
+  const printBtn = h("button", { class: "btn sm", onclick: () => {
+    const p = picked(); if (!p.length) return toast("Pilih BKM dulu.", "err");
+    printBatch(p.map(cleanBkm).sort((a, b) => a.tanggal.localeCompare(b.tanggal) || a.mandorNama.localeCompare(b.mandorNama)));
+  } }, "Cetak Terpilih");
+  const refreshBar = () => {
+    const n = sel.size;
+    selInfo.textContent = n ? `${n} BKM dipilih` : "Centang BKM untuk proses / cetak massal";
+    actBtns.forEach((b) => { b.disabled = !picked().some((x) => canAct(b.dataset.act, x, user)); });
+    printBtn.disabled = !n;
+  };
+  async function batchAct(action) {
+    const p = picked(), ok = p.filter((b) => canAct(action, b, user)), skip = p.length - ok.length;
+    if (!ok.length) return toast("Tidak ada BKM terpilih yang bisa diproses.", "err");
+    if (!confirm(`${ACTIONS[action].label} ${ok.length} BKM?` + (skip ? `\n${skip} BKM dilewati (status / hak akses tidak sesuai).` : ""))) return;
+    actBtns.forEach((b) => (b.disabled = true));
+    let done = 0; const fail = [];
+    for (const b of ok) { try { await store.act(b, action, ""); done++; } catch (e) { fail.push(`${b.noBkm || fmtDateShort(b.tanggal)}: ${e.message}`); } }
+    sel.clear();
+    toast(`${done} BKM berhasil diproses${fail.length ? `, ${fail.length} gagal (${fail[0]})` : ""}.`, fail.length ? "err" : "ok");
+    render();
+  }
+  const detailBtn = h("button", { class: "btn", title: "Semua isian Operation & Unit Kerja. Bila ada BKM dicentang, hanya yang dicentang.", onclick: () => {
+    const src = sel.size ? picked() : rows;
+    if (!src.length) return toast("Tidak ada data untuk diunduh.", "err");
+    const c = exportDetailCsv(src, `detail-bkm-${listState.month}.csv`);
+    toast(`Detail BKM diunduh (${src.length} BKM, ${c} baris).`);
+  } }, "Download Detail");
+  refreshBar();
+  const selBar = rows.length ? h("div", { class: "card row", style: "padding:8px 12px;gap:8px" }, selInfo, actBtns, printBtn) : null;
+
   const newDate = h("input", { type: "date", value: todayISO() });
   const create = isMandor ? h("div", { class: "card row" },
     h("strong", {}, "Isi BKM"), newDate,
@@ -174,6 +219,7 @@ async function listView(main) {
       if (!(await store.getBkm(id))) { cur = newBkm(user, newDate.value, master); dirty = false; }
       go(`#/bkm/${encodeURIComponent(id)}`);
     } }, "Buka / Buat BKM"),
+    h("button", { class: "btn", onclick: () => pickBkmModal({ mandorNik: user.nik, actions: [{ label: "Buka", cls: "pri", fn: (b) => go(`#/bkm/${encodeURIComponent(b.id)}`) }] }) }, "Pilih BKM terdaftar"),
     h("span", { class: "muted", style: "font-size:13px" }, "Satu BKM per mandor per tanggal. Anggota kemandoran otomatis dimuat.")) : null;
 
   // Ringkasan rekap untuk Admin
@@ -201,23 +247,29 @@ async function listView(main) {
     )
   ) : null;
 
+  let tbl;
   main.append(...[
     h("div", { class: "row sb", style: "margin-bottom:12px" },
       h("div", {},
         h("h1", {}, isAdmin ? "Rekap Inputan BKM Mandor" : "Daftar BKM"),
         h("span", { class: "muted" }, `${BULAN[+listState.month.slice(5) - 1]} ${listState.month.slice(0, 4)} · ${rows.length} dokumen`)
       ),
-      h("div", { class: "row" }, divSel, mandorSel, status, month, exportBtn)
+      h("div", { class: "row" }, divSel, mandorSel, status, month, detailBtn, exportBtn)
     ),
     adminSummaryCard,
     create,
-    rows.length ? h("table", { class: "list" },
-      h("thead", {}, h("tr", {}, ["Tanggal", "No BKM", "Mandor", "Divisi", "Front", "Total HK", "Status"].map((t, i) => h("th", { class: (i > 2 && i < 6 ? "hm " : "") + (i === 5 ? "r" : "") }, t)))),
+    selBar,
+    rows.length ? (tbl = h("table", { class: "list" },
+      h("thead", {}, h("tr", {}, h("th", { style: "width:34px" }, h("input", { type: "checkbox", title: "Pilih semua", onchange: (e) => {
+        rows.forEach((b) => (e.target.checked ? sel.add(b.id) : sel.delete(b.id)));
+        $$("td.ck input", tbl).forEach((i) => (i.checked = e.target.checked)); refreshBar();
+      } })), ["Tanggal", "No BKM", "Mandor", "Divisi", "Front", "Total HK", "Status"].map((t, i) => h("th", { class: (i > 2 && i < 6 ? "hm " : "") + (i === 5 ? "r" : "") }, t)))),
       h("tbody", {}, rows.map((b) => h("tr", { class: "click", onclick: () => go(`#/bkm/${encodeURIComponent(b.id)}`) },
+        h("td", { class: "ck", onclick: (e) => e.stopPropagation() }, h("input", { type: "checkbox", checked: sel.has(b.id), onchange: (e) => { e.target.checked ? sel.add(b.id) : sel.delete(b.id); refreshBar(); } })),
         h("td", {}, fmtDateShort(b.tanggal)), h("td", {}, b.noBkm || "—"), h("td", {}, b.mandorNama),
         h("td", { class: "hm" }, b.divisi), h("td", { class: "hm" }, b.front), h("td", { class: "hm r" }, fmtNum(totals(b).unitHk)),
         h("td", {}, h("span", { class: `badge ${b.status}` }, STATUS_LABEL[b.status])))))
-    ) : h("div", { class: "card empty" }, isMandor ? "Belum ada BKM pada filter ini." : "Tidak ada BKM pada filter ini.")].filter(Boolean));
+    )) : h("div", { class: "card empty" }, isMandor ? "Belum ada BKM pada filter ini." : "Tidak ada BKM pada filter ini.")].filter(Boolean));
 }
 
 // ------------------------------------------------------------------ editor BKM
@@ -344,8 +396,20 @@ async function editorView(main, id) {
     ["check", "approve", "return"].filter((a) => canAct(a, b, user)).map((a) => h("button", { class: `btn ${a === "approve" ? "ok" : a === "return" ? "bad" : "pri"}`, onclick: doAct(a) }, ACTIONS[a].label)),
     (user.role === "admin" || (user.role === "mandor" && b.status === "draft" && b.noBkm)) ? h("button", { class: "btn bad", onclick: async () => { if (confirm("Hapus BKM ini?")) { await store.deleteBkm(b.id); dirty = false; cur = null; go("#/"); } } }, "Hapus") : null);
 
-  // ---- bantu: salin dari BKM terakhir / muat kemandoran
-  const tools = edit ? h("div", { class: "row", style: "margin:0 0 8px" },
+  // ---- bantu: salin dari BKM terdaftar / muat kemandoran
+  const applyCopy = (prev) => {
+    if (!confirm(`Salin pekerjaan & unit kerja dari BKM ${fmtDateShort(prev.tanggal)}? Isian saat ini diganti (output & HM dikosongkan).`)) return false;
+    b.ops.splice(0, b.ops.length, ...prev.ops.map((o) => ({ ...o, hk: "", output: "", ket: "" })), ...(prev.ops.length ? [] : [emptyOp()]));
+    b.units.splice(0, b.units.length, ...prev.units.map((u) => ({ ...u, absen: "K", hk: 1, hm: "", output: "", ket: "" })), ...(prev.units.length ? [] : [emptyUnit()]));
+    mark(); T1.draw(); T2.draw(); sums(); toast("Disalin dari " + fmtDateShort(prev.tanggal)); return true;
+  };
+  const pickBtn = h("button", { class: "btn sm", onclick: () => pickBkmModal({
+    mandorNik: b.mandorNik, excludeId: b.id,
+    actions: [
+      { label: "Buka", cls: "", fn: (x) => { if (dirty && !confirm("Perubahan belum disimpan akan hilang. Buka BKM ini?")) return false; dirty = false; go(`#/bkm/${encodeURIComponent(x.id)}`); } },
+      ...(edit ? [{ label: "Salin isi", cls: "pri", fn: (x) => applyCopy(x) }] : []),
+    ] }) }, "Pilih BKM terdaftar");
+  const tools = h("div", { class: "row", style: "margin:0 0 8px" }, pickBtn, ...(edit ? [
     h("button", { class: "btn sm", onclick: () => {
       const have = new Set(b.units.map((u) => u.nik));
       const add = (master?.crews?.[b.mandorNik] || []).filter((n) => !have.has(n));
@@ -358,11 +422,8 @@ async function editorView(main, id) {
       const prev = (await store.listBkm({ mandorNik: b.mandorNik, month: b.tanggal.slice(0, 7) })).filter((x) => x.tanggal < b.tanggal)[0]
         || (await store.listBkm({ mandorNik: b.mandorNik, month: new Date(new Date(b.tanggal).setMonth(new Date(b.tanggal).getMonth() - 1)).toISOString().slice(0, 7) }))[0];
       if (!prev) return toast("Belum ada BKM sebelumnya.", "err");
-      if (!confirm(`Salin pekerjaan & unit kerja dari BKM ${fmtDateShort(prev.tanggal)}? Isian saat ini diganti (output & HM dikosongkan).`)) return;
-      b.ops.splice(0, b.ops.length, ...prev.ops.map((o) => ({ ...o, hk: "", output: "", ket: "" })), ...(prev.ops.length ? [] : [emptyOp()]));
-      b.units.splice(0, b.units.length, ...prev.units.map((u) => ({ ...u, absen: "K", hk: 1, hm: "", output: "", ket: "" })), ...(prev.units.length ? [] : [emptyUnit()]));
-      mark(); T1.draw(); T2.draw(); sums(); toast("Disalin dari " + fmtDateShort(prev.tanggal));
-    } }, "Salin dari BKM sebelumnya")) : null;
+      applyCopy(prev);
+    } }, "Salin dari BKM sebelumnya")] : []));
 
   main.append(...[dataLists(),
     h("div", { class: "row sb", style: "margin-bottom:10px" }, h("div", {}, h("h1", {}, "BKM · " + fmtDate(b.tanggal)), h("a", { href: "#/", class: "muted" }, "← Daftar BKM")), h("span", { class: `badge ${b.status}` }, STATUS_LABEL[b.status])),
@@ -379,7 +440,39 @@ async function editorView(main, id) {
     bar].filter(Boolean));
 }
 
+// ------------------------------------------------------------------ pilih BKM terdaftar
+// actions: [{ label, cls, fn(bkm) }] ; fn yang mengembalikan false = modal tetap terbuka.
+async function pickBkmModal({ mandorNik, excludeId, actions }) {
+  const body = h("div", { style: "max-height:60vh;overflow:auto" }, h("p", { class: "muted" }, "Memuat…"));
+  const search = h("input", { type: "search", placeholder: "Cari tanggal / No BKM / front / status…", style: "width:100%;margin:10px 0" });
+  const bg = h("div", { class: "modal-bg" }, h("div", { class: "modal", style: "max-width:760px;margin-top:8vh;padding:16px" },
+    h("div", { class: "row sb" }, h("h2", {}, "BKM terdaftar"), h("button", { class: "btn sm", onclick: () => bg.remove() }, "Tutup")),
+    search, body));
+  bg.addEventListener("click", (e) => { if (e.target === bg) bg.remove(); });
+  document.body.append(bg);
+  let all = [];
+  const draw = () => {
+    const needle = search.value.trim().toLowerCase();
+    const rows = all.filter((b) => !needle || [b.tanggal, fmtDateShort(b.tanggal), b.noBkm, b.front, STATUS_LABEL[b.status]].join(" ").toLowerCase().includes(needle));
+    body.replaceChildren(rows.length ? h("table", { class: "list" },
+      h("thead", {}, h("tr", {}, ["Tanggal", "No BKM", "Front", "Total HK", "Status", ""].map((t) => h("th", {}, t)))),
+      h("tbody", {}, rows.slice(0, 100).map((b) => h("tr", {},
+        h("td", {}, fmtDateShort(b.tanggal)), h("td", {}, b.noBkm || "—"), h("td", {}, b.front || ""), h("td", { class: "r" }, fmtNum(totals(b).unitHk)),
+        h("td", {}, h("span", { class: `badge ${b.status}` }, STATUS_LABEL[b.status])),
+        h("td", {}, h("div", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, actions.map((a) => h("button", { class: `btn sm ${a.cls || ""}`, onclick: async () => { if ((await a.fn(b)) !== false) bg.remove(); } }, a.label))))))))
+      : h("div", { class: "empty" }, "Belum ada BKM terdaftar."));
+  };
+  try { all = (await store.listBkm({ mandorNik })).filter((b) => b.id !== excludeId); draw(); }
+  catch (e) { body.replaceChildren(h("div", { class: "banner bad" }, e.message)); }
+  search.addEventListener("input", draw); search.focus();
+}
+
 // ------------------------------------------------------------------ pratinjau & cetak
+export function printBatch(list) {
+  $("#print-root").innerHTML = list.map(renderSheet).join("");
+  setTimeout(() => window.print(), 50);
+}
+
 export function printBkm(b) {
   $("#print-root").innerHTML = renderSheet(b);
   setTimeout(() => window.print(), 50);
@@ -559,13 +652,17 @@ async function adminUsers(body) {
 
 function adminMaster(body) {
   const m = master;
-  const info = m ? h("p", {}, `Master aktif: ${m.mandors?.length || 0} mandor · ${m.employees?.length || 0} karyawan · ${m.operations?.length || 0} kode operasi · ${m.paddocks?.length || 0} paddock · ${m.units?.length || 0} unit · ${m.implements?.length || 0} implement`, h("br"), h("span", { class: "muted" }, `Sumber: ${m.source || "-"} · dibuat ${m.generated || "-"}`)) : h("p", { class: "banner warn" }, "Master Data belum diimpor.");
+  const info = m ? h("p", {}, `Master aktif: ${m.mandors?.length || 0} mandor · ${m.employees?.length || 0} karyawan · ${Object.keys(m.crews || {}).length} kemandoran · ${m.operations?.length || 0} kode operasi · ${m.paddocks?.length || 0} paddock · ${m.units?.length || 0} unit · ${m.implements?.length || 0} implement`, h("br"), h("span", { class: "muted" }, `Sumber: ${m.source || "-"} · dibuat ${m.generated || "-"}`)) : h("p", { class: "banner warn" }, "Master Data belum diimpor. Anda bisa mengisinya manual lewat tombol Tambah di bawah, atau impor dari Excel.");
   const bar = h("i"); const prog = h("div", { class: "progress", style: "display:none;margin-top:10px" }, bar);
   const file = h("input", { type: "file", accept: "application/json,.json" });
   body.append(h("div", { class: "card" }, h("h2", { style: "margin-bottom:8px" }, "Master Data"), info,
-    h("p", { class: "muted", style: "font-size:13px" }, "Buat file master.json dari Excel database dengan: python3 tools/build_master.py <file.xlsx> private/master.json. Impor ulang tiap kali daftar karyawan/kemandoran/paddock berubah."),
+    h("p", { class: "muted", style: "font-size:13px;margin:0" }, "Data di bawah langsung tersimpan ke database setiap kali Anda menambah, mengubah, atau menghapus.")));
+  adminMasterEditor(body, master, { setMaster: (x) => { master = x; } });
+  body.append(h("details", { class: "card" }, h("summary", { style: "cursor:pointer;font-weight:600" }, "Impor dari Excel (master.json)"),
+    h("p", { class: "muted", style: "font-size:13px" }, "Buat file master.json dari Excel database dengan: python3 tools/build_master.py <file.xlsx> private/master.json. Impor akan MENIMPA semua data master, termasuk perubahan manual."),
     h("div", { class: "row" }, file, h("button", { class: "btn pri", onclick: async () => {
       if (!file.files[0]) return toast("Pilih file master.json.", "err");
+      if (!confirm("Impor akan menimpa seluruh Master Data (termasuk edit manual). Lanjutkan?")) return;
       try {
         const data = JSON.parse(await file.files[0].text());
         if (!data.mandors || !data.employees) throw new Error("Format master.json tidak dikenali.");

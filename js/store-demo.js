@@ -93,5 +93,26 @@ export const store = {
     const users = read("users", []); const u = users.find((x) => x.uid === uid); Object.assign(u, patch); write("users", users);
   },
   async importMaster(m, onProgress) { write("master", m); master = m; onProgress?.(1); },
+  async saveMasterKey(k, data) {
+    if (!master) master = {};
+    master[k] = data; master.generated = new Date().toISOString().slice(0, 19); master.source = master.source || "edit manual";
+    write("master", master);
+  },
+
+  // ---- Daily Activity Report (DAR)
+  async listDar({ month, nik, divisi } = {}) {
+    let all = Object.values(read("dar", {}));
+    if (month) all = all.filter((d) => d.tanggal.startsWith(month));
+    if (nik) all = all.filter((d) => d.nik === nik);
+    if (divisi) all = all.filter((d) => d.divisi === divisi);
+    return all.sort((a, b) => b.tanggal.localeCompare(a.tanggal) || a.nama.localeCompare(b.nama));
+  },
+  async getDar(id) { return read("dar", {})[id] || null; },
+  async saveDar(d) {
+    const all = read("dar", {}); const now = new Date().toISOString();
+    const out = { ...d, updatedAt: now, createdAt: d.createdAt || now };
+    all[out.id] = out; write("dar", all); return out;
+  },
+  async deleteDar(id) { const all = read("dar", {}); delete all[id]; write("dar", all); },
   async resetDemo() { Object.keys(localStorage).filter((k) => k.startsWith("bkm_demo_")).forEach((k) => localStorage.removeItem(k)); },
 };

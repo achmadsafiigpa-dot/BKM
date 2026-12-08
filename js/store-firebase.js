@@ -119,6 +119,35 @@ export const store = {
   async updateUser(uid, patch) { await F.updateDoc(F.doc(db, "users", uid), strip(patch)); },
   async resetPassword(nik) { await A.sendPasswordResetEmail(auth, emailOf(nik)); },
 
+  // Simpan satu kunci master (mis. "employees") hasil edit manual di aplikasi.
+  async saveMasterKey(k, data) {
+    const json = JSON.stringify(data);
+    if (json.length > 900000) throw new Error(`Data "${k}" terlalu besar untuk satu dokumen Firestore (maks. ~900 KB).`);
+    await F.setDoc(F.doc(db, "master", k), { json });
+    if (!master) master = {};
+    master[k] = data;
+    await F.setDoc(F.doc(db, "master", "_meta"), { generated: new Date().toISOString().slice(0, 19), source: master.source || "edit manual" }, { merge: true });
+  },
+
+  // ---- Daily Activity Report (DAR)
+  async listDar({ month, nik, divisi } = {}) {
+    const c = [];
+    if (nik) c.push(F.where("nik", "==", nik));
+    else if (divisi) c.push(F.where("divisi", "==", divisi));
+    if (month) { c.push(F.where("tanggal", ">=", `${month}-01`), F.where("tanggal", "<=", `${month}-31`)); }
+    const snaps = await F.getDocs(F.query(F.collection(db, "dar"), ...c));
+    const out = []; snaps.forEach((d) => out.push(d.data()));
+    return out.sort((a, b) => b.tanggal.localeCompare(a.tanggal) || a.nama.localeCompare(b.nama));
+  },
+  async getDar(id) { const s = await F.getDoc(F.doc(db, "dar", id)); return s.exists() ? s.data() : null; },
+  async saveDar(d) {
+    const now = new Date().toISOString();
+    const out = strip({ ...d, updatedAt: now, createdAt: d.createdAt || now });
+    await F.setDoc(F.doc(db, "dar", out.id), out);
+    return out;
+  },
+  async deleteDar(id) { await F.deleteDoc(F.doc(db, "dar", id)); },
+
   async importMaster(m, onProgress) {
     const keys = Object.keys(m).filter((k) => !["generated", "source"].includes(k));
     let i = 0;
