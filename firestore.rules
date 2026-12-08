@@ -27,6 +27,21 @@ service cloud.firestore {
       allow update: if active() && role() in ['mandor', 'admin'] && request.resource.data.n == resource.data.n + 1;
     }
 
+    // Daily Activity Report: dibuat & diubah pemiliknya sendiri; Asisten/Manager membaca DAR divisinya; admin semua.
+    match /dar/{id} {
+      function darOwns(d) { return d.nik == me().nik; }
+      function darSameDiv(d) { return role() in ['asisten', 'manager'] && d.divisi == me().divisi; }
+
+      allow read: if active() && (isAdmin() || darOwns(resource.data) || darSameDiv(resource.data));
+      allow get: if active() && resource == null;
+      allow create: if active()
+        && request.resource.data.nik == me().nik
+        && request.resource.data.divisi == me().divisi
+        && id == request.resource.data.nik + '_' + request.resource.data.tanggal;
+      allow update: if active() && (isAdmin() || (darOwns(resource.data) && request.resource.data.nik == resource.data.nik));
+      allow delete: if isAdmin() || (active() && darOwns(resource.data));
+    }
+
     match /bkm/{id} {
       function mandorOwns(d) { return role() == 'mandor' && d.mandorNik == me().nik; }
       function sameDiv(d)    { return role() in ['asisten', 'manager'] && d.divisi == me().divisi; }

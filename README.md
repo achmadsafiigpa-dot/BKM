@@ -8,6 +8,9 @@ index.html            halaman utama
 js/config.js          <- ISI konfigurasi Firebase di sini
 js/app.js             tampilan (login, daftar, form, admin)
 js/sheet.js           lembar cetak BKM (tata letak = file Excel)
+js/dar.js             halaman Daily Activity Report (DAR)
+js/master-admin.js    editor Master Data (tampil / edit / tambah / hapus)
+js/export.js          unduh CSV (detail BKM & DAR)
 js/store-firebase.js  Firebase Auth + Firestore       js/store-demo.js  mode demo (localStorage)
 firestore.rules       aturan keamanan                 firestore.indexes.json  indeks
 tools/build_master.py Excel database -> private/master.json
@@ -55,6 +58,16 @@ Catatan: `firebaseConfig` boleh publik; keamanan data dijaga oleh `firestore.rul
 4. Mandor: login → pilih tanggal → *Buka / Buat BKM* → isi → *Simpan* → *Ajukan*.
    Asisten *Tandai Diperiksa* / *Kembalikan*; Manager *Setujui* / *Kembalikan*.
 5. *Pratinjau / Cetak* → Cetak → pilih printer atau **Simpan sebagai PDF** (A4, Landscape, skala 100%, tanpa header/footer browser).
+
+## Fitur tambahan
+- **Periksa / Setujui Terpilih** (daftar BKM): centang beberapa BKM → *Tandai Diperiksa Terpilih* (Asisten) atau *Setujui Terpilih* (Manager). BKM yang status/haknya tidak sesuai otomatis dilewati.
+- **Cetak Terpilih**: semua BKM yang dicentang dicetak sekaligus, satu BKM per halaman A4 landscape.
+- **Download Detail**: CSV berisi seluruh isian Operation & Unit Kerja (satu baris per baris isian). Bila ada BKM dicentang hanya yang dicentang; bila tidak, semua BKM sesuai filter. *Export Rekap* (admin) tetap berupa ringkasan per BKM.
+- **Pilih BKM terdaftar**: di daftar BKM (untuk membuka) dan di form isian (membuka atau *Salin isi* ke BKM yang sedang diisi).
+- **Daily Activity** (menu atas): DAR per pengguna per tanggal — aktivitas (jam, kategori, lokasi, hasil, status), ringkasan, kendala, rencana besok. Mandor bisa *Tarik dari BKM*. Asisten/Manager melihat DAR divisinya, Admin semua. *Download DAR* = CSV satu baris per aktivitas.
+- **Admin → Master Data**: tab Mandor, Karyawan, Kemandoran, Kode Operasi, Paddock, Unit, Implement; cari, edit, tambah, hapus — langsung tersimpan. Impor Excel (menimpa semua) dipindah ke bagian lipat di bawahnya.
+
+**Setelah memperbarui kode, terapkan ulang `firestore.rules` dan `firestore.indexes.json`** (ada koleksi baru `dar` + 2 indeks: `nik+tanggal`, `divisi+tanggal`).
 
 ## Aturan isian
 - Satu BKM per mandor per tanggal. Anggota kemandoran dimuat otomatis (kode absensi K, HK 1).
