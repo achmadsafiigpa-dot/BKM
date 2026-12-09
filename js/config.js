@@ -32,3 +32,109 @@ export const UOM = ["Ha", "HM", "KM", "Rit", "Ton", "Kg", "M3", "M", "Btg", "Uni
 
 export const ROWS_OPS = 10;     // baris minimum tabel Operation (sesuai form)
 export const ROWS_UNIT = 20;    // baris minimum tabel Unit Kerja (sesuai form)
+
+// ---- Daily Activity Report: pilihan dropdown (dari sheet "Database Option" template Excel).
+// Bisa diubah/ditambah di Admin > Master Data > Opsi DAR; nilai di bawah dipakai bila belum ada isian di database.
+export const DEFAULT_DAR_OPTIONS = {
+  "Aktivitas_Warehouse": [
+    "Penerimaan barang",
+    "Pemeriksaan barang datang",
+    "Putaway / penyimpanan",
+    "Picking material",
+    "Pengeluaran barang (GI)",
+    "Penataan / relokasi barang",
+    "Stock opname",
+    "Cycle count",
+    "Pemeriksaan kondisi material",
+    "Pemeriksaan material expired / slow moving",
+    "Input transaksi sistem",
+    "Pembuatan / pemeriksaan dokumen",
+    "Pembersihan area gudang",
+    "Pemeriksaan rak dan pallet",
+    "Pengecekan outstanding PO / material",
+    "Koordinasi permintaan material",
+    "Pekerjaan improvement",
+    "Lain-lain"
+  ],
+  "Aktivitas_Fuelman": [
+    "Pengisian BBM unit operasional",
+    "Pengisian fuel truck",
+    "Pengisian genset",
+    "Penerimaan BBM",
+    "Pemeriksaan dokumen penerimaan BBM",
+    "Sounding tangki",
+    "Pencatatan totalizer / flowmeter",
+    "Rekonsiliasi stok BBM",
+    "Pemeriksaan flowmeter",
+    "Pemeriksaan pompa, selang dan nozzle",
+    "Pembersihan area fuel station",
+    "Pemeriksaan tangki penyimpanan",
+    "Pemeriksaan APAR dan spill kit",
+    "Penanganan tumpahan / kebocoran",
+    "Pencatatan transaksi BBM",
+    "Pekerjaan improvement",
+    "Lain-lain"
+  ],
+  "Status": [
+    "Selesai",
+    "Dalam Proses",
+    "Tertunda",
+    "Tidak Dikerjakan"
+  ],
+  "Shift": [
+    "Pagi",
+    "Siang",
+    "Malam",
+    "Non-Shift"
+  ],
+  "Lokasi": [
+    "KM8",
+    "F4",
+    "Central Warehouse",
+    "Jetty",
+    "Workshop",
+    "Lain-lain"
+  ],
+  "Satuan": [
+    "Pcs",
+    "Unit",
+    "Kg",
+    "Ton",
+    "Liter",
+    "Transaksi",
+    "Dokumen",
+    "Pallet",
+    "Trip",
+    "Jam",
+    "Set",
+    "Lain-lain"
+  ],
+  "Jenis_Temuan": [
+    "Safety Finding",
+    "Operational Issue",
+    "Stock Issue",
+    "Equipment Issue",
+    "Improvement",
+    "Lain-lain"
+  ],
+  "Ya_Tidak": [
+    "Ya",
+    "Tidak"
+  ],
+  "Kategori_BBM": [
+    "Unit operasional",
+    "Fuel truck",
+    "Genset",
+    "Alat berat",
+    "Kendaraan LV",
+    "Lain-lain"
+  ]
+};
+
+// Parameter monitoring (bagian B template). Warehouse = persis template; Fuelman = usulan, bisa disesuaikan di sini.
+export const DAR_MONITOR = {
+  Warehouse: ["Kebersihan area gudang", "Kerapian penyimpanan / 5R", "Kondisi rak & pallet", "Material rusak / expired", "Material urgent / shortage", "Kesesuaian bin location"],
+  Fuelman: ["Kebersihan area fuel station", "Kondisi tangki penyimpanan", "Kondisi pompa, selang & nozzle", "Kondisi flowmeter / totalizer", "APAR & spill kit tersedia", "Kesesuaian stok BBM (rekonsiliasi)"],
+};
+export const DAR_JENIS = ["Warehouse", "Fuelman"];
+export const DAR_HASIL = ["Baik", "Cukup", "Perlu Perbaikan", "Ya", "Tidak"];

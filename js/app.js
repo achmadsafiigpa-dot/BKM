@@ -5,6 +5,7 @@ import { bkmId, newBkm, emptyOp, emptyUnit, cleanBkm, totals, validate, canAct, 
 import { renderSheet } from "./sheet.js";
 import { exportDetailCsv } from "./export.js";
 import { darView } from "./dar.js";
+import { dashboardView } from "./dashboard.js";
 import { adminMasterEditor } from "./master-admin.js";
 
 const app = $("#app");
@@ -35,6 +36,7 @@ async function render() {
   const nav = [
     ["", user.role === "admin" ? "Rekap BKM" : "BKM"],
     ["dar", "Daily Activity"],
+    ["dashboard", "Dashboard"],
     ...(user.role === "admin" ? [["admin", "Admin"]] : [])
   ];
   const main = h("main");
@@ -49,13 +51,20 @@ async function render() {
     main);
   try {
     if (route === "bkm") await editorView(main, decodeURIComponent(arg));
+    else if (route === "dashboard") { cur = null; dirty = false; await dashboardView(main, { user, master, render }); }
     else if (route === "dar") {
       cur = null;
       await darView(main, arg ? decodeURIComponent(arg) : "", { user, master, go, render, setDirty: (v) => { dirty = v; } });
     }
     else if (route === "admin" && user.role === "admin") await adminView(main);
     else await listView(main);
-  } catch (e) { console.error(e); main.append(h("div", { class: "banner bad" }, e.message)); }
+  } catch (e) {
+    console.error(e);
+    const perm = /permission/i.test(`${e.code} ${e.message}`);
+    main.append(h("div", { class: "banner bad" }, e.message, perm ? h("div", { style: "margin-top:6px;font-size:13px" },
+      "Aturan keamanan Firestore di Firebase belum memuat koleksi terbaru. Buka Firebase Console → Firestore Database → Rules, tempel isi file ",
+      h("code", {}, "firestore.rules"), " dari proyek ini, lalu klik Publish. Setelah itu muat ulang halaman.") : null));
+  }
 }
 
 // ------------------------------------------------------------------ login

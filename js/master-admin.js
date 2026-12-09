@@ -1,6 +1,7 @@
 // Editor Master Data (Admin): tampilkan, cari, ubah, tambah, hapus. Tiap perubahan langsung disimpan ke database.
 import { store } from "./store.js";
 import { h, toast, num } from "./util.js";
+import { DEFAULT_DAR_OPTIONS } from "./config.js";
 
 const nonEmpty = (v) => String(v ?? "").trim() !== "";
 const lines = (t) => [...new Set(String(t || "").split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean))];
@@ -37,6 +38,15 @@ const CATS = [
       { k: 0, l: "No Implement" }, { k: 1, l: "Nama" }],
     blank: () => ["", ""] },
 ];
+
+const OPT_GROUPS = Object.keys(DEFAULT_DAR_OPTIONS);
+CATS.push({ key: "options", label: "Opsi DAR", noUnique: true,
+  cols: [{ k: "grup", l: "Kelompok" }, { k: "nilai", l: "Pilihan" }],
+  blank: () => ({ grup: "Aktivitas_Warehouse", nilai: "" }),
+  note: `Sumber dropdown Daily Activity (setara sheet "Database Option"). Kelompok yang dikenali: ${OPT_GROUPS.join(", ")}.`,
+  load: (m) => { const o = { ...DEFAULT_DAR_OPTIONS, ...(m.options || {}) }; return Object.entries(o).flatMap(([grup, list]) => list.map((nilai) => ({ grup, nilai }))); },
+  store: (rows) => { const o = {}; rows.forEach((r) => { if (r.grup && r.nilai) (o[r.grup] ||= []).push(r.nilai); }); return o; },
+  valid: (r) => (OPT_GROUPS.includes(r.grup) ? "" : `Kelompok harus salah satu dari: ${OPT_GROUPS.join(", ")}.`) });
 
 const LIMIT = 150;
 let tab = 0, query = "";
@@ -75,7 +85,9 @@ export function adminMasterEditor(body, master, ctx) {
             inputs.forEach(([c, el]) => { next[c.k] = c.num ? (el.value.trim() === "" ? "" : num(el.value)) : el.value.trim(); });
             if (cat.key === "crews") { next.anggota = inputs.find(([c]) => c.k === "anggota")[1].value; }
             if (!nonEmpty(next[idCol.k])) return toast(`${idCol.l} wajib diisi.`, "err");
-            const idChanged = isNew || String(next[idCol.k]) !== String(row[idCol.k]);
+            if (cat.key === "options" && !nonEmpty(next.nilai)) return toast("Pilihan wajib diisi.", "err");
+            const bad = cat.valid?.(next); if (bad) return toast(bad, "err");
+            const idChanged = !cat.noUnique && (isNew || String(next[idCol.k]) !== String(row[idCol.k]));
             if (idChanged && rows.some((r) => String(r[idCol.k]) === String(next[idCol.k]))) return toast(`${idCol.l} "${next[idCol.k]}" sudah ada.`, "err");
             ev.target.disabled = true;
             try { await onOk(cat.norm ? cat.norm(next) : next); bg.remove(); toast("Tersimpan."); draw(); }

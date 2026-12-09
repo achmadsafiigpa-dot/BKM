@@ -41,20 +41,21 @@ export function exportDetailCsv(bkms, filename) {
   return rows.length;
 }
 
-/** Daily Activity Report: satu baris per aktivitas. */
+/** Daily Activity Report: satu baris per aktivitas / parameter monitoring / temuan (kolom "Bagian"). */
 export function exportDarCsv(dars, filename) {
   const headers = [
-    "Tanggal", "NIK Pelapor", "Nama Pelapor", "Role", "Divisi", "Front", "Cuaca", "No",
-    "Jam Mulai", "Jam Selesai", "Kategori", "Aktivitas", "Lokasi / Paddock", "Hasil", "UoM", "Status", "Keterangan",
-    "Ringkasan Hari Ini", "Kendala", "Rencana Besok",
+    "Tanggal", "NIK Petugas", "Nama Petugas", "Role", "Divisi", "Front", "Jenis Laporan", "Shift", "Lokasi", "Koordinator", "Bagian", "No",
+    "Waktu", "Pilihan Pekerjaan", "Uraian / Detail", "Qty", "Satuan", "Status", "Kendala", "Tindak Lanjut", "PIC / Pihak Terkait", "Catatan",
+    "Parameter Monitoring", "Hasil / Status", "Jenis Temuan", "Rencana Pekerjaan Berikutnya",
   ];
   const rows = [];
   for (const d of dars) {
-    const head = [d.tanggal, d.nik, d.nama, d.role || "", d.divisi || "", d.front || "", d.cuaca || ""];
-    const tail = [d.ringkasan || "", d.kendala || "", d.rencana || ""];
+    const head = [d.tanggal, d.nik, d.nama, d.role || "", d.divisi || "", d.front || "", d.jenis || "Warehouse", d.shift || "", d.lokasi || "", d.koordinator || ""];
     const acts = (d.acts || []).filter((r) => !blank(r));
-    if (!acts.length) rows.push([...head, "", "", "", "", "", "", "", "", "", ...tail]);
-    acts.forEach((a, i) => rows.push([...head, i + 1, a.mulai, a.selesai, a.kategori, a.aktivitas, a.lokasi, n(a.hasil), a.uom, a.status, a.ket, ...tail]));
+    acts.forEach((a, i) => rows.push([...head, "Log Aktivitas", i + 1, a.waktu, a.pekerjaan, a.uraian ?? a.aktivitas, n(a.qty ?? a.hasil), a.satuan ?? a.uom, a.status, a.kendala, a.tindak, a.pic, a.ket, "", "", "", ""]));
+    (d.monitor || []).filter((m) => m.hasil || m.ket).forEach((m, i) => rows.push([...head, "Monitoring", i + 1, "", "", "", "", "", "", "", "", "", m.ket, m.param, m.hasil, "", ""]));
+    if (d.temuanJenis || d.temuanUraian || d.temuanTindak || d.rencana)
+      rows.push([...head, "Temuan & Rencana", 1, "", "", d.temuanUraian, "", "", "", "", d.temuanTindak, "", "", "", "", d.temuanJenis, d.rencana]);
   }
   downloadCsv(headers, rows, filename);
   return rows.length;
