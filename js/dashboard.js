@@ -2,10 +2,11 @@
 import { store } from "./store.js";
 import { h, esc, todayISO, fmtNum, num, BULAN, STATUS_LABEL } from "./util.js";
 import { totals } from "./model.js";
-import { ABSENSI_LABEL } from "./config.js";
+import { ABSENSI_LABEL, OWN_ONLY, PETUGAS_ROLES } from "./config.js";
 import { normDar } from "./dar.js";
 
-const state = { month: todayISO().slice(0, 7), divisi: "" };
+const state = { month: todayISO().slice(0, 7), divisi: "", skipSun: false };
+const HARI = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 const blank = (r) => Object.values(r).every((v) => v === "" || v == null);
 
 // Warna status (tetap, selalu disertai label + angka): draft netral, diajukan kuning, diperiksa biru, disetujui hijau, dikembalikan merah.
@@ -52,12 +53,18 @@ export async function dashboardView(main, ctx) {
   const isAdmin = user.role === "admin";
   const scope = (dar) => {
     const q = { month: state.month };
-    if (user.role === "mandor") q[dar ? "nik" : "mandorNik"] = user.nik;
+    if (OWN_ONLY.includes(user.role)) q[dar ? "nik" : "mandorNik"] = user.nik;
     else if (!isAdmin) q.divisi = user.divisi;
     else if (state.divisi) q.divisi = state.divisi;
     return q;
   };
-  const [rb, rd] = await Promise.allSettled([store.listBkm(scope(false)), store.listDar(scope(true))]);
+  const isPetugas = PETUGAS_ROLES.includes(user.role);   // Fuelman / Petugas Gudang: tanpa data BKM
+  const showMissing = !isPetugas && user.role !== "mandor";
+  const [rb, rd, ru] = await Promise.allSettled([
+    isPetugas ? Promise.resolve([]) : store.listBkm(scope(false)),
+    store.listDar(scope(true)),
+    showMissing ? store.listUsers() : Promise.resolve([]),
+  ]);
   const bkm = rb.status === "fulfilled" ? rb.value : [];
   const dar = rd.status === "fulfilled" ? rd.value.map(normDar) : [];
   const errBox = (r, what) => (r.status === "rejected"
@@ -84,6 +91,30 @@ export async function dashboardView(main, ctx) {
   }
   const approved = stat.get("approved") || 0, pending = (stat.get("submitted") || 0) + (stat.get("checked") || 0);
 
+  // ---------------- mandor yang belum input BKM per tanggal (hanya yang belum)
+  const divScope = isAdmin ? state.divisi : user.divisi;
+  let mandors = ru.status === "fulfilled" ? ru.value.filter((u) => u.role === "mandor" && u.active !== false) : [];
+  if (!mandors.length) mandors = (master?.mandors || []).map((m) => ({ nik: m.nik, nama: m.nama, divisi: m.divisi }));   // cadangan: Master Data
+  mandors = [...new Map(mandors.filter((m) => !divScope || m.divisi === divScope).map((m) => [m.nik, m])).values()]
+    .sort((a, b) => String(a.nama).localeCompare(String(b.nama)));
+  const filled = new Map();
+  bkm.forEach((b) => { if (!filled.has(b.tanggal)) filled.set(b.tanggal, new Set()); filled.get(b.tanggal).add(b.mandorNik); });
+  const missingRows = [];
+  if (showMissing) {
+    const [yy, mm] = state.month.split("-").map(Number);
+    const last = Math.min(new Date(yy, mm, 0).getDate(), state.month < todayISO().slice(0, 7) ? 31 : state.month === todayISO().slice(0, 7) ? +todayISO().slice(8) : 0);
+    for (let dd = last; dd >= 1; dd--) {
+      const iso = `${state.month}-${String(dd).padStart(2, "0")}`, wd = new Date(yy, mm - 1, dd).getDay();
+      if (state.skipSun && wd === 0) continue;
+      const done = filled.get(iso) || new Set();
+      const miss = mandors.filter((m) => !done.has(m.nik));
+      if (miss.length) missingRows.push([`${HARI[wd]}, ${dd} ${BULAN[mm - 1].slice(0, 3)}`, miss.length, miss.map((m) => m.nama).join(", ")]);
+    }
+  }
+  const missingBody = `<label style="font-size:13px;display:inline-flex;gap:6px;align-items:center;margin-bottom:8px"><input type="checkbox" id="skipSun" ${state.skipSun ? "checked" : ""}> Lewati hari Minggu</label>`
+    + (mandors.length ? table(["Tanggal", "Belum input", "Nama mandor"], missingRows, [1]) : empty("Belum ada data mandor."))
+    + (mandors.length && !missingRows.length ? empty("Semua mandor sudah input BKM pada semua tanggal.") : "");
+
   // ---------------- hitung DAR
   const dStat = new Map(), dWork = new Map(), dTemuan = new Map(), perPetugas = new Map();
   let nAct = 0, nKendala = 0, nTemuan = 0;
@@ -105,12 +136,12 @@ export async function dashboardView(main, ctx) {
 
   const [y, mo] = state.month.split("-");
   const periode = `${BULAN[+mo - 1]} ${y}`;
-  const scopeTxt = user.role === "mandor" ? "BKM & DAR milik Anda" : isAdmin ? (state.divisi || "Semua divisi") : user.divisi;
+  const scopeTxt = OWN_ONLY.includes(user.role) ? "BKM & DAR milik Anda" : isAdmin ? (state.divisi || "Semua divisi") : user.divisi;
 
   const root = h("div", { class: "dash" });
   root.innerHTML = `
 ${errBox(rb, "Data BKM")}${errBox(rd, "Data Daily Activity")}
-<h2 class="dh">Buku Kerja Mandor (BKM)</h2>
+${isPetugas ? "" : `<h2 class="dh">Buku Kerja Mandor (BKM)</h2>
 <div class="kpis">
 ${kpi("Total BKM", fmtNum(bkm.length), `${perMandor.size} mandor`)}
 ${kpi("Disetujui", fmtNum(approved), bkm.length ? `${Math.round((approved / bkm.length) * 100)}% dari BKM` : "")}
@@ -120,12 +151,13 @@ ${kpi("Total HM/KM", fmtNum(sum.hm))}
 ${kpi("Total output", fmtNum(sum.out))}
 </div>
 <div class="dgrid">
+${showMissing ? card("Mandor belum input BKM per tanggal", missingBody, "Hanya mandor yang belum membuat BKM pada tanggal tersebut (BKM berstatus draft sudah dihitung input)", true) : ""}
 ${card("Status BKM", stack(Object.keys(STATUS_LABEL).map((k) => [STATUS_LABEL[k], stat.get(k) || 0, BKM_COLOR[k]])))}
 ${card("Kehadiran (Kode Absensi)", hbars(top(absen, 6).map(([k, v]) => [`${k} · ${ABSENSI_LABEL[k] || k}`, v])), "Jumlah baris karyawan pada Unit Kerja")}
 ${card("Pekerjaan terbanyak", hbars(top(opsHk).map(([k, v]) => [k, v])), "Berdasarkan total Jml HK pada tabel Operation")}
 ${card("Rekap per mandor", table(["Mandor", "Front", "BKM", "Hari terisi", "HK", "HM/KM", "Output", "Disetujui"],
   [...perMandor.values()].sort((a, b) => b.hk - a.hk).slice(0, 40).map((m) => [m.nama, m.front || "", m.n, m.days.size, fmtNum(m.hk), fmtNum(m.hm), fmtNum(m.out), m.ok]), [2, 3, 4, 5, 6, 7]), "", true)}
-</div>
+</div>`}
 <h2 class="dh">Daily Activity Report (DAR)</h2>
 <div class="kpis">
 ${kpi("Laporan DAR", fmtNum(dar.length), `${perPetugas.size} petugas`)}
@@ -143,6 +175,8 @@ ${card("Rekap per petugas", table(["Petugas", "Jenis", "Laporan", "Aktivitas", "
 </div>
 <h2 class="dh">Tren harian</h2>
 ${card("Dokumen per hari", daily(state.month, bkm, dar, "BKM", "DAR"), "Jumlah BKM dan DAR yang dibuat pada tiap tanggal")}`;
+
+  root.querySelector("#skipSun")?.addEventListener("change", (e) => { state.skipSun = e.target.checked; render(); });
 
   // tooltip ringan untuk semua elemen [data-tip]
   const tip = h("div", { class: "dtip" });

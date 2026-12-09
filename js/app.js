@@ -1,6 +1,6 @@
 import { store } from "./store.js";
 import { $, $$, h, toast, todayISO, fmtDate, fmtDateShort, fmtNum, num, BULAN, STATUS_LABEL } from "./util.js";
-import { ABSENSI, ABSENSI_LABEL, UOM, DEFAULT_DIV_CODES, COMPANY } from "./config.js";
+import { ABSENSI, ABSENSI_LABEL, UOM, DEFAULT_DIV_CODES, COMPANY, ROLE_LABEL, PETUGAS_ROLES, NEED_DIVISI } from "./config.js";
 import { bkmId, newBkm, emptyOp, emptyUnit, cleanBkm, totals, validate, canAct, canEdit, ACTIONS } from "./model.js";
 import { renderSheet } from "./sheet.js";
 import { exportDetailCsv } from "./export.js";
@@ -14,7 +14,6 @@ let cur = null;              // BKM yang sedang dibuka di editor
 let dirty = false;
 const listState = { month: todayISO().slice(0, 7), status: "", divisi: "", mandorNik: "" };
 const sel = new Set();       // id BKM yang dipilih di daftar (untuk proses & cetak massal)
-const ROLE_LABEL = { mandor: "Mandor", asisten: "Asisten", manager: "Manager", admin: "Admin" };
 
 // ------------------------------------------------------------------ boot
 await store.init();
@@ -33,8 +32,10 @@ const go = (hash) => { if (location.hash === hash) render(); else location.hash 
 async function render() {
   if (!user) return loginView();
   const [, route, arg] = (location.hash || "#/").split("/");
+  const isPetugas = PETUGAS_ROLES.includes(user.role);   // Fuelman / Petugas Gudang: hanya Daily Activity & Dashboard
+  if (isPetugas && !["dar", "dashboard"].includes(route)) { location.hash = "#/dar"; return; }
   const nav = [
-    ["", user.role === "admin" ? "Rekap BKM" : "BKM"],
+    ...(isPetugas ? [] : [["", user.role === "admin" ? "Rekap BKM" : "BKM"]]),
     ["dar", "Daily Activity"],
     ["dashboard", "Dashboard"],
     ...(user.role === "admin" ? [["admin", "Admin"]] : [])
@@ -589,8 +590,8 @@ function editUserModal(u, divs) {
         onclick: async () => {
           const roleVal = roleSel.value;
           const divVal = divIn.value.trim();
-          if ((roleVal === "asisten" || roleVal === "manager") && !divVal) {
-            return toast("Asisten & Manager wajib mengisi Divisi.", "err");
+          if (NEED_DIVISI.includes(roleVal) && !divVal) {
+            return toast(`${ROLE_LABEL[roleVal]} wajib mengisi Divisi.`, "err");
           }
           const patch = {
             nik: nikIn.value.trim(),
@@ -632,10 +633,11 @@ async function adminUsers(body) {
     h("div", { class: "card" }, h("h2", { style: "margin-bottom:10px" }, "Buat akun"),
       h("div", { class: "row" }, f.nik, f.nama, f.role, f.divisi, f.front, f.pw,
         h("button", { class: "btn pri", onclick: async () => {
+          if (NEED_DIVISI.includes(f.role.value) && !f.divisi.value.trim()) return toast(`${ROLE_LABEL[f.role.value]} wajib mengisi Divisi.`, "err");
           try { await store.createUser({ nik: f.nik.value.trim(), nama: f.nama.value.trim(), role: f.role.value, divisi: f.divisi.value.trim(), front: f.front.value.trim(), password: f.pw.value });
             toast("Akun dibuat."); render(); } catch (e) { toast(e.message, "err"); }
         } }, "Buat")),
-      h("p", { class: "muted", style: "font-size:12px;margin:8px 0 0" }, "Asisten & Manager wajib mengisi Divisi (hanya melihat/menyetujui BKM divisinya). Admin tidak perlu divisi.")),
+      h("p", { class: "muted", style: "font-size:12px;margin:8px 0 0" }, "Asisten & Manager wajib mengisi Divisi (hanya melihat/menyetujui BKM divisinya). Fuelman & Petugas Gudang juga wajib mengisi Divisi (hanya memakai Daily Activity & Dashboard; DAR mereka dilihat Asisten/Manager divisi tersebut). Admin tidak perlu divisi.")),
     missing.length ? h("div", { class: "card row" }, h("strong", {}, `${missing.length} mandor di Master Data belum punya akun`), bulkPw,
       h("button", { class: "btn pri", onclick: async (ev) => {
         if (bulkPw.value.length < 6) return toast("Isi password awal (min. 6 karakter).", "err");

@@ -24,6 +24,12 @@ export const DEFAULT_DIV_CODES = {
   "Warehouse": "03"
 };
 
+// Role pengguna. "fuelman" & "gudang" (Petugas Gudang) hanya memakai Daily Activity & Dashboard milik sendiri.
+export const ROLE_LABEL = { mandor: "Mandor", asisten: "Asisten", manager: "Manager", fuelman: "Fuelman", gudang: "Petugas Gudang", admin: "Admin" };
+export const PETUGAS_ROLES = ["fuelman", "gudang"];                 // tidak punya akses BKM
+export const OWN_ONLY = ["mandor", "fuelman", "gudang"];            // hanya melihat data milik sendiri
+export const NEED_DIVISI = ["asisten", "manager", "fuelman", "gudang"]; // wajib mengisi Divisi
+
 export const ABSENSI = ["K", "KL", "M", "S", "C", "P1"];
 export const ABSENSI_LABEL = {
   K: "Kerja", KL: "Kerja Libur", M: "Mangkir", S: "Sakit", C: "Cuti", P1: "Ijin Pribadi"
@@ -82,10 +88,11 @@ export const DEFAULT_DAR_OPTIONS = {
     "Tidak Dikerjakan"
   ],
   "Shift": [
-    "Pagi",
-    "Siang",
-    "Malam",
-    "Non-Shift"
+    "Shift 1",
+    "Shift 2",
+    "Shift 3",
+    "Non-Shift",
+    "Long-Shift"
   ],
   "Lokasi": [
     "KM8",

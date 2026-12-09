@@ -103,9 +103,9 @@ export const store = {
   async listDar({ month, nik, divisi } = {}) {
     let all = Object.values(read("dar", {}));
     if (month) all = all.filter((d) => d.tanggal.startsWith(month));
-    if (nik) all = all.filter((d) => d.nik === nik);
+    if (nik) all = all.filter((d) => d.nik === nik || d.petugasNik === nik);
     if (divisi) all = all.filter((d) => d.divisi === divisi);
-    return all.sort((a, b) => b.tanggal.localeCompare(a.tanggal) || a.nama.localeCompare(b.nama));
+    return all.sort((a, b) => b.tanggal.localeCompare(a.tanggal) || (a.petugasNama || a.nama).localeCompare(b.petugasNama || b.nama));
   },
   async getDar(id) { return read("dar", {})[id] || null; },
   async saveDar(d) {

@@ -131,13 +131,15 @@ export const store = {
 
   // ---- Daily Activity Report (DAR)
   async listDar({ month, nik, divisi } = {}) {
-    const c = [];
-    if (nik) c.push(F.where("nik", "==", nik));
-    else if (divisi) c.push(F.where("divisi", "==", divisi));
-    if (month) { c.push(F.where("tanggal", ">=", `${month}-01`), F.where("tanggal", "<=", `${month}-31`)); }
-    const snaps = await F.getDocs(F.query(F.collection(db, "dar"), ...c));
-    const out = []; snaps.forEach((d) => out.push(d.data()));
-    return out.sort((a, b) => b.tanggal.localeCompare(a.tanggal) || a.nama.localeCompare(b.nama));
+    const range = month ? [F.where("tanggal", ">=", `${month}-01`), F.where("tanggal", "<=", `${month}-31`)] : [];
+    const run = async (...c) => { const snaps = await F.getDocs(F.query(F.collection(db, "dar"), ...c, ...range)); const o = []; snaps.forEach((d) => o.push(d.data())); return o; };
+    let out;
+    if (nik) {
+      // DAR yang dibuat sendiri + DAR yang dibuatkan orang lain atas nama petugas ini (petugasNik)
+      out = await run(F.where("nik", "==", nik));
+      try { const more = await run(F.where("petugasNik", "==", nik)); const have = new Set(out.map((d) => d.id)); out.push(...more.filter((d) => !have.has(d.id))); } catch { /* indeks / aturan belum diterapkan: tampilkan DAR milik sendiri saja */ }
+    } else out = await run(...(divisi ? [F.where("divisi", "==", divisi)] : []));
+    return out.sort((a, b) => b.tanggal.localeCompare(a.tanggal) || (a.petugasNama || a.nama).localeCompare(b.petugasNama || b.nama));
   },
   async getDar(id) { const s = await F.getDoc(F.doc(db, "dar", id)); return s.exists() ? s.data() : null; },
   async saveDar(d) {
