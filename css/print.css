@@ -47,3 +47,27 @@ tr.sgr td { border-top: 0; }
   #print-root .sheet-page { break-after: page; }
   #print-root .sheet-page:last-child { break-after: auto; }
 }
+
+/* ---------- Lembar cetak DAR (meniru template Excel) ---------- */
+.dar-page { width: 281mm; background: #fff; color: #000; font-family: Calibri, "Segoe UI", Arial, sans-serif; font-size: 7.6pt; padding: 4mm 5mm; }
+.dar-title { background: #17365D; color: #fff; font-weight: 700; font-size: 13pt; text-align: center; padding: 1.6mm; }
+.dar-co { text-align: center; color: #52616B; font-size: 7.5pt; margin: 1mm 0 2mm; }
+.dar-band { background: #1F4E78; color: #fff; font-weight: 700; padding: 0.8mm 2mm; margin-top: 2mm; font-size: 8pt; }
+.dar-id { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4mm; margin-top: 1mm; }
+.dar-id table, table.dar-t { width: 100%; border-collapse: collapse; }
+.dar-id th { text-align: left; color: #17365D; width: 28%; padding: 0.5mm 1mm; }
+.dar-id td { background: #FFF2CC; border: 0.5pt solid #999; padding: 0.5mm 1.5mm; }
+table.dar-t { table-layout: fixed; margin-top: 1mm; }
+table.dar-t th { background: #0F6B78; color: #fff; border: 0.5pt solid #000; padding: 0.6mm 1mm; font-size: 7.2pt; }
+table.dar-t td { border: 0.5pt solid #000; padding: 0.4mm 1mm; height: 4.2mm; text-align: center; vertical-align: middle; background: #FFFDF5; overflow: hidden; word-break: break-word; }
+table.dar-t td.l { text-align: left; }
+table.dar-t td.pre { white-space: pre-wrap; height: 9mm; vertical-align: top; }
+table.dar-c th { width: 22%; text-align: left; background: #fff; color: #17365D; border-color: #000; }
+.dar-sign { display: flex; justify-content: space-between; margin-top: 6mm; padding: 0 10mm; font-size: 8pt; }
+.dar-sign .ln { border-top: 0.5pt solid #000; margin-top: 12mm; padding-top: 0.5mm; min-width: 60mm; text-align: center; font-weight: 700; }
+@media print {
+  #print-root .dar-page { width: 100%; padding: 0; break-after: page; }
+  #print-root .dar-page:last-child { break-after: auto; }
+  .dar-title, .dar-band, table.dar-t th, .dar-id td, table.dar-t td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  table.dar-t tr { break-inside: avoid; }
+}
