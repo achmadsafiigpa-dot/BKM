@@ -71,6 +71,12 @@ Catatan: `firebaseConfig` boleh publik; keamanan data dijaga oleh `firestore.rul
 
 **Setelah memperbarui kode, terapkan ulang `firestore.rules` dan `firestore.indexes.json`** (bila tidak, halaman Daily Activity & Dashboard menampilkan "Missing or insufficient permissions") (ada koleksi baru `dar` + 2 indeks: `nik+tanggal`, `divisi+tanggal`).
 
+## Peran (role) & Daily Activity terbaru
+- Role: Mandor, Asisten, Manager, **Fuelman**, **Petugas Gudang**, Admin. Fuelman & Petugas Gudang hanya melihat menu *Daily Activity* dan *Dashboard* (data DAR milik sendiri); Divisi wajib diisi.
+- DAR: kolom **Jam Mulai / Jam Selesai** (menggantikan Waktu), kolom PIC dihapus, **Nama Petugas** dipilih dari Daftar Karyawan (ketik NIK/nama; terkunci setelah DAR disimpan; Fuelman/Petugas Gudang otomatis dirinya sendiri). Shift: Shift 1, 2, 3, Non-Shift, Long-Shift (jika tab *Opsi DAR* pernah diubah, sesuaikan di sana).
+- Dashboard BKM: kartu **Mandor belum input BKM per tanggal** (hanya daftar yang belum; tampil untuk Admin/Asisten/Manager).
+- Setelah memperbarui kode, terapkan ulang `firestore.rules` dan `firestore.indexes.json` (ada indeks baru `petugasNik+tanggal`).
+
 ## Aturan isian
 - Satu BKM per mandor per tanggal. Anggota kemandoran dimuat otomatis (kode absensi K, HK 1).
 - Kode absensi: K Kerja, KL Kerja Libur, M Mangkir, S Sakit, C Cuti, P1 Ijin Pribadi.

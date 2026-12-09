@@ -29,16 +29,18 @@ service cloud.firestore {
 
     // Daily Activity Report: dibuat & diubah pemiliknya sendiri; Asisten/Manager membaca DAR divisinya; admin semua.
     match /dar/{id} {
-      function darOwns(d) { return d.nik == me().nik; }
+      // pemilik = pembuat (nik) atau petugas yang dilaporkan (petugasNik, bila DAR dibuatkan orang lain)
+      function darOwns(d) { return d.nik == me().nik || ('petugasNik' in d && d.petugasNik == me().nik); }
       function darSameDiv(d) { return role() in ['asisten', 'manager'] && d.divisi == me().divisi; }
 
       allow read: if active() && (isAdmin() || darOwns(resource.data) || darSameDiv(resource.data));
       allow get: if active() && resource == null;
       allow create: if active()
         && request.resource.data.nik == me().nik
-        && request.resource.data.divisi == me().divisi
-        && id == request.resource.data.nik + '_' + request.resource.data.tanggal;
-      allow update: if active() && (isAdmin() || (darOwns(resource.data) && request.resource.data.nik == resource.data.nik));
+        && (isAdmin() || request.resource.data.divisi == me().divisi)
+        && id == request.resource.data.get('petugasNik', request.resource.data.nik) + '_' + request.resource.data.tanggal;
+      allow update: if active() && (isAdmin() || (darOwns(resource.data) && request.resource.data.nik == resource.data.nik
+        && request.resource.data.get('petugasNik', request.resource.data.nik) == resource.data.get('petugasNik', resource.data.nik)));
       allow delete: if isAdmin() || (active() && darOwns(resource.data));
     }
 

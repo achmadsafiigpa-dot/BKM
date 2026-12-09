@@ -4,7 +4,8 @@
     { "collectionGroup": "bkm", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "divisi", "order": "ASCENDING" }, { "fieldPath": "tanggal", "order": "ASCENDING" } ] }
     ,
     { "collectionGroup": "dar", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "nik", "order": "ASCENDING" }, { "fieldPath": "tanggal", "order": "ASCENDING" } ] },
-    { "collectionGroup": "dar", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "divisi", "order": "ASCENDING" }, { "fieldPath": "tanggal", "order": "ASCENDING" } ] }
+    { "collectionGroup": "dar", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "divisi", "order": "ASCENDING" }, { "fieldPath": "tanggal", "order": "ASCENDING" } ] },
+    { "collectionGroup": "dar", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "petugasNik", "order": "ASCENDING" }, { "fieldPath": "tanggal", "order": "ASCENDING" } ] }
   ],
   "fieldOverrides": []
 }
