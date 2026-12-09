@@ -64,10 +64,12 @@ Catatan: `firebaseConfig` boleh publik; keamanan data dijaga oleh `firestore.rul
 - **Cetak Terpilih**: semua BKM yang dicentang dicetak sekaligus, satu BKM per halaman A4 landscape.
 - **Download Detail**: CSV berisi seluruh isian Operation & Unit Kerja (satu baris per baris isian). Bila ada BKM dicentang hanya yang dicentang; bila tidak, semua BKM sesuai filter. *Export Rekap* (admin) tetap berupa ringkasan per BKM.
 - **Pilih BKM terdaftar**: di daftar BKM (untuk membuka) dan di form isian (membuka atau *Salin isi* ke BKM yang sedang diisi).
-- **Daily Activity** (menu atas): DAR per pengguna per tanggal — aktivitas (jam, kategori, lokasi, hasil, status), ringkasan, kendala, rencana besok. Mandor bisa *Tarik dari BKM*. Asisten/Manager melihat DAR divisinya, Admin semua. *Download DAR* = CSV satu baris per aktivitas.
+- **Daily Activity** (menu atas): mengikuti template Excel *Daily Activity Report – Warehouse / Fuelman*: Identitas Petugas, **A.** Log Aktivitas Harian, **B.** Monitoring, **C.** Temuan / Improvement / Rencana. Satu DAR per petugas per tanggal; jenis laporan Warehouse atau Fuelman. Mandor bisa *Tarik dari BKM*. *Pratinjau / Cetak* menghasilkan lembar A4 landscape bergaya template. Asisten/Manager melihat DAR divisinya, Admin semua. *Download DAR* = CSV (log aktivitas, monitoring, temuan).
+- **Opsi dropdown DAR** (setara sheet "Database Option"): Admin → Master Data → tab *Opsi DAR*. Parameter monitoring Fuelman adalah usulan; ubah di `DAR_MONITOR` pada `js/config.js`.
+- **Dashboard** (menu atas): ringkasan bulanan BKM (status, HK, HM/KM, output, kehadiran, pekerjaan terbanyak, rekap per mandor) dan DAR (status aktivitas, pekerjaan terbanyak, temuan, rekap per petugas) plus tren harian. Mandor melihat miliknya, Asisten/Manager divisinya, Admin semua + filter divisi.
 - **Admin → Master Data**: tab Mandor, Karyawan, Kemandoran, Kode Operasi, Paddock, Unit, Implement; cari, edit, tambah, hapus — langsung tersimpan. Impor Excel (menimpa semua) dipindah ke bagian lipat di bawahnya.
 
-**Setelah memperbarui kode, terapkan ulang `firestore.rules` dan `firestore.indexes.json`** (ada koleksi baru `dar` + 2 indeks: `nik+tanggal`, `divisi+tanggal`).
+**Setelah memperbarui kode, terapkan ulang `firestore.rules` dan `firestore.indexes.json`** (bila tidak, halaman Daily Activity & Dashboard menampilkan "Missing or insufficient permissions") (ada koleksi baru `dar` + 2 indeks: `nik+tanggal`, `divisi+tanggal`).
 
 ## Aturan isian
 - Satu BKM per mandor per tanggal. Anggota kemandoran dimuat otomatis (kode absensi K, HK 1).
