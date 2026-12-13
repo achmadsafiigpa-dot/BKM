@@ -1,6 +1,6 @@
 import { store } from "./store.js";
 import { $, $$, h, toast, todayISO, fmtDate, fmtDateShort, fmtNum, num, BULAN, STATUS_LABEL } from "./util.js";
-import { ABSENSI, ABSENSI_LABEL, UOM, DEFAULT_DIV_CODES, COMPANY, ROLE_LABEL, PETUGAS_ROLES, NEED_DIVISI } from "./config.js";
+import { ABSENSI, ABSENSI_LABEL, UOM, DEFAULT_DIV_CODES, COMPANY, ROLE_LABEL, BKM_ROLES, DAR_ROLES, NEED_DIVISI } from "./config.js";
 import { bkmId, newBkm, emptyOp, emptyUnit, cleanBkm, totals, validate, canAct, canEdit, ACTIONS } from "./model.js";
 import { renderSheet } from "./sheet.js";
 import { exportDetailCsv } from "./export.js";
@@ -32,11 +32,15 @@ const go = (hash) => { if (location.hash === hash) render(); else location.hash 
 async function render() {
   if (!user) return loginView();
   const [, route, arg] = (location.hash || "#/").split("/");
-  const isPetugas = PETUGAS_ROLES.includes(user.role);   // Fuelman / Petugas Gudang: hanya Daily Activity & Dashboard
-  if (isPetugas && !["dar", "dashboard"].includes(route)) { location.hash = "#/dar"; return; }
+  // Akses halaman: BKM hanya Mandor; DAR hanya Fuelman, Petugas Gudang & Admin (lihat config.js). Dashboard untuk semua.
+  const canBkm = BKM_ROLES.includes(user.role), canDar = DAR_ROLES.includes(user.role);
+  const home = canBkm ? "" : canDar ? "dar" : "dashboard";
+  const r0 = route || "";
+  const allowed = (r0 === "" || r0 === "bkm") ? canBkm : r0 === "dar" ? canDar : r0 === "dashboard" ? true : r0 === "admin" ? user.role === "admin" : false;
+  if (!allowed) { location.hash = `#/${home}`; return; }
   const nav = [
-    ...(isPetugas ? [] : [["", user.role === "admin" ? "Rekap BKM" : "BKM"]]),
-    ["dar", "Daily Activity"],
+    ...(canBkm ? [["", "BKM"]] : []),
+    ...(canDar ? [["dar", "Daily Activity"]] : []),
     ["dashboard", "Dashboard"],
     ...(user.role === "admin" ? [["admin", "Admin"]] : [])
   ];
@@ -617,6 +621,56 @@ function editUserModal(u, divs) {
   document.body.append(bg);
 }
 
+// Tambah banyak akun sekaligus dari daftar (tempel dari Excel / ketik). Password yang diterbitkan ditampilkan SEKALI di sini
+// untuk disalin / diunduh; tidak disimpan di database (Firebase hanya menyimpan hash-nya).
+function bulkAccountsCard() {
+  const ALIAS = { fuelman: "fuelman", "petugas gudang": "gudang", gudang: "gudang", warehouse: "gudang", admin: "admin", administrator: "admin", mandor: "mandor", asisten: "asisten", manager: "manager" };
+  const ta = h("textarea", { rows: 7, style: "width:100%;font-family:monospace;font-size:13px", placeholder: "NIK ; Nama ; Role ; Divisi ; Password\n1001 ; Budi ; Fuelman ; Fuel Station ; fuel1234\n1002 ; ; Petugas Gudang ; ; (Nama/Divisi kosong = ambil dari Daftar Karyawan, Password kosong = dibuat acak)\n1003 ; Sari ; Admin ; ; admin1234" });
+  const out = h("div");
+  const randPw = () => { const c = "abcdefghjkmnpqrstuvwxyz23456789"; return [...crypto.getRandomValues(new Uint8Array(8))].map((x) => c[x % c.length]).join(""); };
+  const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const run = async (btn) => {
+    const lines = ta.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) return toast("Isi daftar akun dulu.", "err");
+    btn.disabled = true; const res = [];
+    for (const line of lines) {
+      const sep = line.includes("\t") ? "\t" : line.includes(";") ? ";" : ",";
+      let [nik = "", nama = "", roleTxt = "", divisi = "", password = ""] = line.split(sep).map((x) => x.trim());
+      if (/^nik$/i.test(nik)) continue;   // baris judul
+      const emp = (master?.employees || []).find((e) => e[0] === nik);
+      nama ||= emp?.[1] || ""; divisi ||= emp?.[3] || "";
+      const role = ALIAS[roleTxt.toLowerCase()];
+      let status = "Dibuat";
+      if (!nik || !nama) status = "NIK / Nama kosong (NIK tidak ada di Daftar Karyawan)";
+      else if (!role) status = `Role "${roleTxt}" tidak dikenal`;
+      else if (NEED_DIVISI.includes(role) && !divisi) status = "Divisi wajib diisi";
+      else {
+        password ||= randPw();
+        if (password.length < 6) status = "Password minimal 6 karakter";
+        else { try { await store.createUser({ nik, nama, role, divisi: role === "admin" ? "" : divisi, front: "", password }); } catch (e) { status = e.message; } }
+      }
+      res.push({ nik, nama, role: ROLE_LABEL[role] || roleTxt, divisi: role === "admin" ? "" : divisi, password: status === "Dibuat" ? password : "", status });
+    }
+    btn.disabled = false;
+    const ok = res.filter((r) => r.status === "Dibuat");
+    const asText = () => ["NIK\tNama\tRole\tDivisi\tPassword", ...ok.map((r) => [r.nik, r.nama, r.role, r.divisi, r.password].join("\t"))].join("\n");
+    out.replaceChildren(
+      h("p", { class: "banner warn", style: "margin:12px 0 8px" }, `${ok.length} akun dibuat, ${res.length - ok.length} gagal. Password hanya tampil di sini — salin atau unduh sekarang; tidak disimpan di database dan hilang saat halaman dimuat ulang.`),
+      h("table", { class: "list" }, h("thead", {}, h("tr", {}, ["NIK", "Nama", "Role", "Divisi", "Password", "Status"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, res.map((r) => h("tr", {}, h("td", {}, r.nik), h("td", {}, r.nama), h("td", {}, r.role), h("td", {}, r.divisi), h("td", { style: "font-family:monospace" }, r.password), h("td", { style: r.status === "Dibuat" ? "" : "color:#c0392b" }, r.status))))),
+      h("div", { class: "row", style: "margin-top:10px" },
+        h("button", { class: "btn", onclick: async () => { try { await navigator.clipboard.writeText(asText()); toast("Daftar disalin."); } catch { toast("Gagal menyalin.", "err"); } } }, "Salin daftar"),
+        h("button", { class: "btn", onclick: () => {
+          const csv = "\ufeff" + ["NIK,Nama,Role,Divisi,Password", ...ok.map((r) => [r.nik, r.nama, r.role, r.divisi, r.password].map(csvCell).join(","))].join("\r\n");
+          const a = h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })), download: "daftar-akun-baru.csv" }); document.body.append(a); a.click(); a.remove();
+        } }, "Unduh CSV"),
+        h("button", { class: "btn", onclick: () => render() }, "Segarkan tabel pengguna")));
+  };
+  return h("div", { class: "card" }, h("h2", { style: "margin-bottom:6px" }, "Tambah akun dari daftar (Fuelman, Petugas Gudang, Admin, dll.)"),
+    h("p", { class: "muted", style: "font-size:13px;margin:0 0 8px" }, "Satu baris per akun: NIK ; Nama ; Role ; Divisi ; Password. Boleh tempel langsung dari Excel (kolom dipisah Tab). Role: Fuelman, Petugas Gudang, Admin, Mandor, Asisten, Manager."),
+    ta, h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "btn pri", onclick: (e) => run(e.target) }, "Buat semua akun")), out);
+}
+
 async function adminUsers(body) {
   const users = (await store.listUsers()).sort((a, b) => a.role.localeCompare(b.role) || a.nama.localeCompare(b.nama));
   const have = new Set(users.map((u) => u.nik));
@@ -638,6 +692,7 @@ async function adminUsers(body) {
             toast("Akun dibuat."); render(); } catch (e) { toast(e.message, "err"); }
         } }, "Buat")),
       h("p", { class: "muted", style: "font-size:12px;margin:8px 0 0" }, "Asisten & Manager wajib mengisi Divisi (hanya melihat/menyetujui BKM divisinya). Fuelman & Petugas Gudang juga wajib mengisi Divisi (hanya memakai Daily Activity & Dashboard; DAR mereka dilihat Asisten/Manager divisi tersebut). Admin tidak perlu divisi.")),
+    bulkAccountsCard(),
     missing.length ? h("div", { class: "card row" }, h("strong", {}, `${missing.length} mandor di Master Data belum punya akun`), bulkPw,
       h("button", { class: "btn pri", onclick: async (ev) => {
         if (bulkPw.value.length < 6) return toast("Isi password awal (min. 6 karakter).", "err");

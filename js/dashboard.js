@@ -60,9 +60,10 @@ export async function dashboardView(main, ctx) {
   };
   const isPetugas = PETUGAS_ROLES.includes(user.role);   // Fuelman / Petugas Gudang: tanpa data BKM
   const showMissing = !isPetugas && user.role !== "mandor";
+  const isMandor = user.role === "mandor";   // Mandor tidak memakai DAR
   const [rb, rd, ru] = await Promise.allSettled([
     isPetugas ? Promise.resolve([]) : store.listBkm(scope(false)),
-    store.listDar(scope(true)),
+    isMandor ? Promise.resolve([]) : store.listDar(scope(true)),
     showMissing ? store.listUsers() : Promise.resolve([]),
   ]);
   const bkm = rb.status === "fulfilled" ? rb.value : [];
@@ -120,7 +121,7 @@ export async function dashboardView(main, ctx) {
   let nAct = 0, nKendala = 0, nTemuan = 0;
   for (const d of dar) {
     const acts = d.acts.filter((a) => !blank(a));
-    const p = perPetugas.get(d.nik) || { nama: d.nama, jenis: d.jenis, lap: 0, act: 0, done: 0, kend: 0, tem: 0 };
+    const p = perPetugas.get(d.petugasNik) || { nama: d.petugasNama, jenis: d.jenis, lap: 0, act: 0, done: 0, kend: 0, tem: 0 };
     p.lap++;
     for (const a of acts) {
       nAct++; p.act++;
@@ -130,7 +131,7 @@ export async function dashboardView(main, ctx) {
       if (String(a.kendala || "").trim()) { nKendala++; p.kend++; }
     }
     if (d.temuanJenis || String(d.temuanUraian || "").trim()) { nTemuan++; p.tem++; inc(dTemuan, d.temuanJenis || "(belum dipilih)"); }
-    perPetugas.set(d.nik, p);
+    perPetugas.set(d.petugasNik, p);
   }
   const doneAct = dStat.get("Selesai") || 0;
 
@@ -158,7 +159,7 @@ ${card("Pekerjaan terbanyak", hbars(top(opsHk).map(([k, v]) => [k, v])), "Berdas
 ${card("Rekap per mandor", table(["Mandor", "Front", "BKM", "Hari terisi", "HK", "HM/KM", "Output", "Disetujui"],
   [...perMandor.values()].sort((a, b) => b.hk - a.hk).slice(0, 40).map((m) => [m.nama, m.front || "", m.n, m.days.size, fmtNum(m.hk), fmtNum(m.hm), fmtNum(m.out), m.ok]), [2, 3, 4, 5, 6, 7]), "", true)}
 </div>`}
-<h2 class="dh">Daily Activity Report (DAR)</h2>
+${isMandor ? "" : `<h2 class="dh">Daily Activity Report (DAR)</h2>
 <div class="kpis">
 ${kpi("Laporan DAR", fmtNum(dar.length), `${perPetugas.size} petugas`)}
 ${kpi("Total aktivitas", fmtNum(nAct))}
@@ -172,7 +173,7 @@ ${card("Pekerjaan terbanyak", hbars(top(dWork).map(([k, v]) => [k, v])), "Jumlah
 ${card("Jenis temuan", hbars(top(dTemuan, 6).map(([k, v]) => [k, v])))}
 ${card("Rekap per petugas", table(["Petugas", "Jenis", "Laporan", "Aktivitas", "Selesai", "Kendala", "Temuan"],
   [...perPetugas.values()].sort((a, b) => b.act - a.act).slice(0, 40).map((p) => [p.nama, p.jenis, p.lap, p.act, p.act ? `${Math.round((p.done / p.act) * 100)}%` : "—", p.kend, p.tem]), [2, 3, 4, 5, 6]), "", true)}
-</div>
+</div>`}
 <h2 class="dh">Tren harian</h2>
 ${card("Dokumen per hari", daily(state.month, bkm, dar, "BKM", "DAR"), "Jumlah BKM dan DAR yang dibuat pada tiap tanggal")}`;
 

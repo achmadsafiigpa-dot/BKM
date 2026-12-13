@@ -114,5 +114,8 @@ export const store = {
     all[out.id] = out; write("dar", all); return out;
   },
   async deleteDar(id) { const all = read("dar", {}); delete all[id]; write("dar", all); },
+  async savePhoto(p) { const all = read("darPhotos", {}); all[p.id] = p; write("darPhotos", all); },
+  async getPhoto(id) { return read("darPhotos", {})[id] || null; },
+  async deletePhoto(id) { const all = read("darPhotos", {}); delete all[id]; write("darPhotos", all); },
   async resetDemo() { Object.keys(localStorage).filter((k) => k.startsWith("bkm_demo_")).forEach((k) => localStorage.removeItem(k)); },
 };

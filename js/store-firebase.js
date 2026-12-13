@@ -116,7 +116,11 @@ export const store = {
     await A.signOut(sAuth);
     await F.setDoc(F.doc(db, "users", cred.user.uid), strip({ nik: u.nik, nama: u.nama, role: u.role, divisi: u.divisi || "", front: u.front || "", active: true }));
   },
-  async updateUser(uid, patch) { await F.updateDoc(F.doc(db, "users", uid), strip(patch)); },
+  async updateUser(uid, patch) {
+    // Password tidak boleh ditulis ke profil (terbaca oleh Asisten/Manager) dan tidak bisa diubah admin lewat SDK klien.
+    if ("password" in patch) throw new Error("Password pengguna lain tidak bisa diubah dari aplikasi (paket gratis Firebase). Minta pengguna memakai tombol Password, atau buat akun baru.");
+    await F.updateDoc(F.doc(db, "users", uid), strip(patch));
+  },
   async resetPassword(nik) { await A.sendPasswordResetEmail(auth, emailOf(nik)); },
 
   // Simpan satu kunci master (mis. "employees") hasil edit manual di aplikasi.
@@ -149,6 +153,10 @@ export const store = {
     return out;
   },
   async deleteDar(id) { await F.deleteDoc(F.doc(db, "dar", id)); },
+  // Foto DAR: satu dokumen per foto (koleksi darPhotos), isi = data URL JPEG kecil
+  async savePhoto(p) { await F.setDoc(F.doc(db, "darPhotos", p.id), { ...p, createdAt: new Date().toISOString() }); },
+  async getPhoto(id) { const s = await F.getDoc(F.doc(db, "darPhotos", id)); return s.exists() ? s.data() : null; },
+  async deletePhoto(id) { await F.deleteDoc(F.doc(db, "darPhotos", id)); },
 
   async importMaster(m, onProgress) {
     const keys = Object.keys(m).filter((k) => !["generated", "source"].includes(k));

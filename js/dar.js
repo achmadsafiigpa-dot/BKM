@@ -3,13 +3,14 @@
 // Satu DAR per pengguna per tanggal. Pilihan dropdown dari Master Data > Opsi DAR.
 import { store } from "./store.js";
 import { h, esc, toast, todayISO, fmtDate, fmtDateShort, fmtNum, num, BULAN } from "./util.js";
-import { DEFAULT_DAR_OPTIONS, DAR_MONITOR, DAR_JENIS, DAR_HASIL, COMPANY, OWN_ONLY, PETUGAS_ROLES } from "./config.js";
+import { DEFAULT_DAR_OPTIONS, DAR_MONITOR, DAR_JENIS, DAR_HASIL, COMPANY, OWN_ONLY, PETUGAS_ROLES, PHOTO } from "./config.js";
+import { compressImage } from "./photo.js";
 import { bkmId } from "./model.js";
 import { exportDarCsv } from "./export.js";
 
-const emptyAct = () => ({ mulai: "", selesai: "", pekerjaan: "", uraian: "", qty: "", satuan: "", status: "", kendala: "", tindak: "", ket: "" });
+const emptyAct = () => ({ mulai: "", selesai: "", pekerjaan: "", uraian: "", qty: "", satuan: "", status: "", kendala: "", tindak: "", ket: "", fotos: [] });
 // Baris dianggap kosong bila selain jam (jam bisa terisi otomatis dari baris sebelumnya) tidak ada isinya.
-const blankRow = (r) => Object.entries(r).every(([k, v]) => k === "mulai" || k === "selesai" || v === "" || v == null);
+const blankRow = (r) => Object.entries(r).every(([k, v]) => k === "mulai" || k === "selesai" || v === "" || v == null || (Array.isArray(v) && !v.length));
 export const darId = (nik, tanggal) => `${nik}_${tanggal}`;
 
 /** Pilihan dropdown: dari master.options bila ada, selain itu bawaan template. */
@@ -20,12 +21,26 @@ export function darOptions(master) {
   if (out.Shift.join("|") === LEGACY_SHIFT) out.Shift = DEFAULT_DAR_OPTIONS.Shift;
   return out;
 }
-export const activityList = (opt, jenis) => opt[jenis === "Fuelman" ? "Aktivitas_Fuelman" : "Aktivitas_Warehouse"] || [];
+export const activityList = (opt, jenis) => opt[`Aktivitas_${jenis}`] || opt.Aktivitas_Warehouse || [];
+// Label per jenis laporan
+const JL = {
+  Warehouse: { lok: "Lokasi Gudang", bagB: "Gudang", bagBU: "GUDANG", sign: "Gudang" },
+  Fuelman: { lok: "Lokasi", bagB: "Fuel Station", bagBU: "FUEL STATION", sign: "Fuelman" },
+  Admin: { lok: "Lokasi", bagB: "Administrasi", bagBU: "ADMINISTRASI", sign: "Admin" },
+};
+const jl = (j) => JL[j] || JL.Warehouse;
+// Foto yang sedang dibuka di editor: id -> data URL (belum tentu sudah tersimpan)
+let bank = { owner: null, data: new Map(), saved: new Set(), loading: Promise.resolve() };
+const newPid = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+const viewPhoto = (src) => {
+  const bg = h("div", { class: "modal-bg" }, h("img", { src, style: "max-width:92vw;max-height:90vh;border-radius:8px;background:#fff" }));
+  bg.addEventListener("click", () => bg.remove()); document.body.append(bg);
+};
 const monitorRows = (jenis) => (DAR_MONITOR[jenis] || DAR_MONITOR.Warehouse).map((param) => ({ param, hasil: "", ket: "" }));
 
 function newDar(user, tanggal, master) {
   const m = (master?.mandors || []).find((x) => x.nik === user.nik);
-  const jenis = user.role === "fuelman" ? "Fuelman" : user.role === "gudang" ? "Warehouse"
+  const jenis = user.role === "fuelman" ? "Fuelman" : user.role === "gudang" ? "Warehouse" : user.role === "admin" ? "Admin"
     : /fuel/i.test(`${user.divisi} ${user.front}`) ? "Fuelman" : "Warehouse";
   return {
     // nik/nama = pembuat laporan; petugasNik/petugasNama = petugas yang dilaporkan (id dokumen mengikuti petugas)
@@ -129,6 +144,13 @@ async function darEditor(main, id, ctx) {
   const d = normDar(curDar);
   if (!d) { main.append(h("div", { class: "banner bad" }, "DAR tidak ditemukan.")); return; }
   const edit = user.role === "admin" || d.nik === user.nik || d.petugasNik === user.nik;
+  if (bank.owner !== curDar) {   // DAR baru dibuka: muat foto tersimpan (per id, di latar belakang)
+    const ids = d.acts.flatMap((a) => a.fotos || []);
+    bank = { owner: curDar, data: new Map(), saved: new Set(), loading: null };
+    bank.loading = Promise.all(ids.map(async (id) => {
+      try { const p = await store.getPhoto(id); if (p?.data) { bank.data.set(id, p.data); bank.saved.add(id); } } catch { /* foto hilang / tak terbaca */ }
+    }));
+  }
   const opt = darOptions(master);
   const stat = h("span", { class: "st" }, "");
   const mark = () => { setDirty(true); stat.textContent = "Ada perubahan belum disimpan"; };
@@ -162,16 +184,38 @@ async function darEditor(main, id, ctx) {
     return h("td", { "data-l": label, class: o.w2 ? "w2" : "", style: o.minw ? `min-width:${o.minw}` : null }, el);
   };
 
+  const fotoCell = (r) => {
+    const box = h("div", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap" });
+    (r.fotos ||= []).forEach((pid) => {
+      const src = bank.data.get(pid);
+      const img = h("img", { src: src || "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==", alt: "foto", title: "Klik untuk memperbesar", style: "width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid #c9ccd6;cursor:pointer;background:#e8eaf0" });
+      img.addEventListener("click", () => src && viewPhoto(src));
+      box.append(h("span", { style: "position:relative;display:inline-block" }, img,
+        edit ? h("button", { type: "button", title: "Hapus foto", style: "position:absolute;top:-7px;right:-7px;width:18px;height:18px;border-radius:50%;border:0;background:#c0392b;color:#fff;font-size:11px;line-height:18px;padding:0;cursor:pointer", onclick: () => { r.fotos = r.fotos.filter((x) => x !== pid); mark(); draw(); } }, "✕") : null));
+    });
+    if (edit && r.fotos.length < PHOTO.maxPerAct) {
+      const inp = h("input", { type: "file", accept: "image/*", style: "display:none" });
+      inp.addEventListener("change", async () => {
+        const f = inp.files?.[0]; if (!f) return;
+        try { const url = await compressImage(f); const pid = newPid(); bank.data.set(pid, url); r.fotos.push(pid); mark(); draw(); }
+        catch (e) { toast(`Foto gagal diproses: ${e.message}`, "err"); }
+      });
+      box.append(inp, h("button", { type: "button", class: "btn sm", title: `Tambah foto (maks. ${PHOTO.maxPerAct} per aktivitas)`, onclick: () => inp.click() }, "📷"));
+    }
+    return h("td", { "data-l": "Foto", style: "min-width:150px" }, box);
+  };
+
   const tb = h("tbody");
   const draw = () => tb.replaceChildren(...d.acts.map((r, i) => {
     const tr = h("tr");
-    tr.append(h("td", { class: "n" }, String(i + 1)), ...cols.map((c) => cell(r, c)),
+    tr.append(h("td", { class: "n" }, String(i + 1)), ...cols.map((c) => cell(r, c)), fotoCell(r),
       h("td", { class: "x" }, edit ? h("button", { title: "Hapus baris", onclick: () => { d.acts.splice(i, 1); if (!d.acts.length) d.acts.push(emptyAct()); mark(); draw(); } }, "✕") : null));
     return tr;
   }));
   draw();
-  const table = h("div", { class: "ed-wrap" }, h("table", { class: "ed", style: "min-width:1420px" },
-    h("thead", {}, h("tr", { class: "teal" }, h("th", {}, "No"), cols.map((c) => h("th", {}, c[1])), h("th", {}, ""))), tb));
+  bank.loading.then(() => draw());   // gambar ulang setelah foto tersimpan selesai dimuat
+  const table = h("div", { class: "ed-wrap" }, h("table", { class: "ed", style: "min-width:1580px" },
+    h("thead", {}, h("tr", { class: "teal" }, h("th", {}, "No"), cols.map((c) => h("th", {}, c[1])), h("th", {}, "Foto"), h("th", {}, ""))), tb));
   const addRow = () => {
     const r = emptyAct(), last = d.acts[d.acts.length - 1];
     if (last?.selesai) r.mulai = last.selesai;          // jam mulai baris baru = jam selesai baris sebelumnya
@@ -247,7 +291,16 @@ async function darEditor(main, id, ctx) {
       try { ex = await store.getDar(d.id); } catch { ex = true; }
       if (ex) throw new Error("DAR untuk petugas ini pada tanggal tersebut sudah ada.");
     }
+    // Foto: unggah yang baru lebih dulu (kecil, tersimpan di Firestore), baru simpan DAR; foto yang dilepas dihapus.
+    c.acts.forEach((a) => { a.fotos = (a.fotos || []).filter((p) => bank.data.has(p) || bank.saved.has(p)); });
+    const refs = new Set(c.acts.flatMap((a) => a.fotos));
+    for (const pid of refs) {
+      if (bank.saved.has(pid)) continue;
+      await store.savePhoto({ id: pid, darId: c.id, nik: user.nik, darNik: d.nik, petugasNik: d.petugasNik, divisi: d.divisi || "", data: bank.data.get(pid) });
+      bank.saved.add(pid);
+    }
     const saved = await store.saveDar(c);
+    for (const pid of [...bank.saved]) if (!refs.has(pid)) { try { await store.deletePhoto(pid); } catch { /* abaikan */ } bank.saved.delete(pid); bank.data.delete(pid); }
     Object.assign(d, saved); normDar(d); setDirty(false);
   };
 
@@ -263,10 +316,10 @@ async function darEditor(main, id, ctx) {
   };
 
   const bar = h("div", { class: "bar" }, stat,
-    h("button", { class: "btn", onclick: () => darPreview(clean()) }, "Pratinjau / Cetak"),
+    h("button", { class: "btn", onclick: () => darPreview(clean(), bank.data) }, "Pratinjau / Cetak"),
     edit ? h("button", { class: "btn", onclick: async () => { try { await persist(); toast("Tersimpan."); ctx.render(); } catch (e) { toast(e.message, "err"); } } }, "Simpan") : null,
     h("button", { class: "btn", onclick: () => exportDarCsv([clean()], `dar-${d.nik}-${d.tanggal}.csv`) }, "Download"),
-    edit && d.updatedAt ? h("button", { class: "btn bad", onclick: async () => { if (confirm("Hapus DAR ini?")) { await store.deleteDar(d.id); setDirty(false); curDar = null; go("#/dar"); } } }, "Hapus") : null);
+    edit && d.updatedAt ? h("button", { class: "btn bad", onclick: async () => { if (confirm("Hapus DAR ini?")) { for (const pid of d.acts.flatMap((a) => a.fotos || [])) { try { await store.deletePhoto(pid); } catch { /* abaikan */ } } await store.deleteDar(d.id); setDirty(false); curDar = null; go("#/dar"); } } }, "Hapus") : null);
 
   main.append(
     h("datalist", { id: "dl-hasil" }, DAR_HASIL.map((v) => h("option", { value: v }))),
@@ -279,14 +332,14 @@ async function darEditor(main, id, ctx) {
       field("Tanggal", ro(fmtDate(d.tanggal))), field("Nama Petugas", petugasCtl),
       field("Jenis Laporan", jenisSel),
       field("Shift", sel(opt.Shift, d.shift, (v) => { d.shift = v; mark(); })),
-      field(d.jenis === "Fuelman" ? "Lokasi" : "Lokasi Gudang", sel(opt.Lokasi, d.lokasi, (v) => { d.lokasi = v; mark(); })),
+      field(jl(d.jenis).lok, sel(opt.Lokasi, d.lokasi, (v) => { d.lokasi = v; mark(); })),
       field("Koordinator", h("input", { value: d.koordinator, readonly: !edit, autocomplete: "off", oninput: (e) => { d.koordinator = e.target.value; mark(); } }))),
     h("div", { class: "sec-h" }, h("h2", {}, "A. Log Aktivitas Harian"),
       edit ? h("div", { class: "row", style: "gap:6px" },
         d.role === "mandor" ? h("button", { class: "btn sm", onclick: pullBkm }, "Tarik dari BKM") : null,
         h("button", { class: "btn sm", onclick: addRow }, "+ Baris")) : null),
     table,
-    band(`B. Monitoring & Temuan ${d.jenis === "Fuelman" ? "Fuel Station" : "Gudang"}`), monTable,
+    band(`B. Monitoring & Temuan ${jl(d.jenis).bagB}`), monTable,
     band("C. Temuan, Improvement & Rencana"),
     h("div", { class: "card" },
       h("div", { class: "hdr-grid", style: "grid-template-columns:minmax(200px,320px)" }, field("Jenis Temuan", sel(opt.Jenis_Temuan, d.temuanJenis, (v) => { d.temuanJenis = v; mark(); }))),
@@ -297,7 +350,7 @@ async function darEditor(main, id, ctx) {
 }
 
 // ------------------------------------------------------------------ lembar cetak (tata letak = template Excel)
-export function renderDarSheet(d) {
+export function renderDarSheet(d, photos) {
   d = normDar(JSON.parse(JSON.stringify(d)));
   const acts = d.acts.filter((r) => !blankRow(r));
   const n = Math.max(12, acts.length);
@@ -311,23 +364,31 @@ export function renderDarSheet(d) {
 <div class="dar-co">${esc(COMPANY)}${d.divisi ? " · " + esc(d.divisi) : ""}</div>
 <div class="dar-band">IDENTITAS PETUGAS</div>
 <div class="dar-id"><table>${kv("Tanggal", fmtDate(d.tanggal))}${kv("Shift", d.shift)}${kv("Koordinator", d.koordinator)}</table>
-<table>${kv("Nama Petugas", `${d.petugasNik} - ${d.petugasNama}`)}${kv(d.jenis === "Fuelman" ? "Lokasi" : "Lokasi Gudang", d.lokasi)}${kv("Front", d.front)}</table></div>
+<table>${kv("Nama Petugas", `${d.petugasNik} - ${d.petugasNama}`)}${kv(jl(d.jenis).lok, d.lokasi)}${kv("Front", d.front)}</table></div>
 <div class="dar-band">A. LOG AKTIVITAS HARIAN</div>
 <table class="dar-t"><colgroup><col style="width:3%"><col style="width:8%"><col style="width:16%"><col style="width:22%"><col style="width:5%"><col style="width:6%"><col style="width:9%"><col style="width:13%"><col style="width:11%"><col style="width:7%"></colgroup>
 <thead><tr><th>No</th><th>Waktu</th><th>Pilihan Pekerjaan</th><th>Uraian / Detail Pekerjaan</th><th>Qty</th><th>Satuan</th><th>Status</th><th>Kendala</th><th>Tindak Lanjut</th><th>Catatan</th></tr></thead><tbody>${rows}</tbody></table>
-<div class="dar-band">B. MONITORING &amp; TEMUAN ${d.jenis === "Fuelman" ? "FUEL STATION" : "GUDANG"}</div>
+<div class="dar-band">B. MONITORING &amp; TEMUAN ${jl(d.jenis).bagBU}</div>
 <table class="dar-t dar-m"><thead><tr><th style="width:30%">Parameter</th><th style="width:20%">Hasil / Status</th><th colspan="2">Keterangan</th></tr></thead><tbody>${mon}</tbody></table>
 <div class="dar-band">C. TEMUAN, IMPROVEMENT &amp; RENCANA</div>
 <table class="dar-t dar-c"><tbody><tr><th>Jenis Temuan</th><td>${esc(d.temuanJenis)}</td></tr><tr><th>Uraian Temuan / Improvement</th><td class="l pre">${esc(d.temuanUraian)}</td></tr><tr><th>Tindak Lanjut</th><td class="l pre">${esc(d.temuanTindak)}</td></tr><tr><th>Rencana Pekerjaan Berikutnya</th><td class="l pre">${esc(d.rencana)}</td></tr></tbody></table>
-<div class="dar-sign"><div>Petugas ${esc(d.jenis === "Fuelman" ? "Fuelman" : "Gudang")}:<div class="ln">${esc(d.petugasNama)}</div></div><div>Koordinator:<div class="ln">${esc(d.koordinator)}</div></div></div></div>`;
+<div class="dar-sign"><div>Petugas ${esc(jl(d.jenis).sign)}:<div class="ln">${esc(d.petugasNama)}</div></div><div>Koordinator:<div class="ln">${esc(d.koordinator)}</div></div></div></div>${fotoSheet(d, acts, photos)}`;
 }
 
-function darPreview(d) {
+// Halaman lampiran foto (hanya bila ada foto yang sudah termuat)
+function fotoSheet(d, acts, photos) {
+  const items = [];
+  acts.forEach((a, i) => (a.fotos || []).forEach((pid) => { const src = photos?.get(pid); if (typeof src === "string" && src.startsWith("data:image/")) items.push(`<figure style="margin:0;break-inside:avoid"><img src="${src}" style="width:100%;height:58mm;object-fit:contain;border:1px solid #999;background:#fafafa"><figcaption style="font-size:7.6pt;margin-top:1mm">No. ${i + 1} – ${esc(a.pekerjaan || a.uraian)}</figcaption></figure>`); }));
+  if (!items.length) return "";
+  return `<div class="dar-page"><div class="dar-title">LAMPIRAN FOTO – ${esc(d.jenis.toUpperCase())}</div><div class="dar-co">${esc(fmtDate(d.tanggal))} · ${esc(d.petugasNama)}</div><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4mm;margin-top:4mm">${items.join("")}</div></div>`;
+}
+
+function darPreview(d, photos) {
   const holder = h("div", { class: "preview-scroll" });
-  holder.innerHTML = renderDarSheet(d);
+  holder.innerHTML = renderDarSheet(d, photos);
   const bg = h("div", { class: "modal-bg" }, h("div", { class: "modal" },
     h("div", { class: "modal-h" }, h("strong", {}, "Pratinjau DAR · A4 Landscape"), h("span", { class: "muted", style: "font-size:13px" }, "Cetak → pilih “Simpan sebagai PDF” untuk unduh PDF"), h("div", { class: "sp" }),
-      h("button", { class: "btn pri", onclick: () => { document.querySelector("#print-root").innerHTML = renderDarSheet(d); setTimeout(() => window.print(), 50); } }, "Cetak / PDF"),
+      h("button", { class: "btn pri", onclick: () => { document.querySelector("#print-root").innerHTML = renderDarSheet(d, photos); setTimeout(() => window.print(), 50); } }, "Cetak / PDF"),
       h("button", { class: "btn", onclick: () => bg.remove() }, "Tutup")), holder));
   document.body.append(bg);
   const page = holder.querySelector(".dar-page");

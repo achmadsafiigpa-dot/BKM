@@ -26,7 +26,12 @@ export const DEFAULT_DIV_CODES = {
 
 // Role pengguna. "fuelman" & "gudang" (Petugas Gudang) hanya memakai Daily Activity & Dashboard milik sendiri.
 export const ROLE_LABEL = { mandor: "Mandor", asisten: "Asisten", manager: "Manager", fuelman: "Fuelman", gudang: "Petugas Gudang", admin: "Admin" };
-export const PETUGAS_ROLES = ["fuelman", "gudang"];                 // tidak punya akses BKM
+export const PETUGAS_ROLES = ["fuelman", "gudang"];                 // nama petugas DAR otomatis dirinya sendiri
+// Siapa yang boleh membuka halaman BKM / DAR (menu & akses). Dashboard terbuka untuk semua peran (sesuai cakupan datanya).
+export const BKM_ROLES = ["mandor"];
+export const DAR_ROLES = ["fuelman", "gudang", "admin"];
+// Foto DAR disimpan di Firestore (tanpa Storage/Blaze): wajib kecil. ±100 KB per foto.
+export const PHOTO = { maxPerAct: 2, maxSide: 900, maxChars: 140000 };
 export const OWN_ONLY = ["mandor", "fuelman", "gudang"];            // hanya melihat data milik sendiri
 export const NEED_DIVISI = ["asisten", "manager", "fuelman", "gudang"]; // wajib mengisi Divisi
 
@@ -78,6 +83,21 @@ export const DEFAULT_DAR_OPTIONS = {
     "Pemeriksaan APAR dan spill kit",
     "Penanganan tumpahan / kebocoran",
     "Pencatatan transaksi BBM",
+    "Pekerjaan improvement",
+    "Lain-lain"
+  ],
+  "Aktivitas_Admin": [
+    "Input transaksi sistem (GR / GI)",
+    "Pembuatan / pemeriksaan dokumen",
+    "Pembuatan PR / PO",
+    "Follow up PO / vendor",
+    "Rekonsiliasi data stok dan sistem",
+    "Rekap laporan harian",
+    "Rekap laporan mingguan / bulanan",
+    "Pengarsipan dokumen",
+    "Pengecekan kelengkapan dokumen penerimaan / pengeluaran",
+    "Koordinasi dengan gudang / fuelman",
+    "Koordinasi dengan purchasing / vendor",
     "Pekerjaan improvement",
     "Lain-lain"
   ],
@@ -142,6 +162,8 @@ export const DEFAULT_DAR_OPTIONS = {
 export const DAR_MONITOR = {
   Warehouse: ["Kebersihan area gudang", "Kerapian penyimpanan / 5R", "Kondisi rak & pallet", "Material rusak / expired", "Material urgent / shortage", "Kesesuaian bin location"],
   Fuelman: ["Kebersihan area fuel station", "Kondisi tangki penyimpanan", "Kondisi pompa, selang & nozzle", "Kondisi flowmeter / totalizer", "APAR & spill kit tersedia", "Kesesuaian stok BBM (rekonsiliasi)"],
+  // Usulan untuk Admin; daftar aktivitas bisa diubah di Admin > Master Data > Opsi DAR (grup Aktivitas_Admin).
+  Admin: ["Transaksi sistem (GR/GI) ter-input tepat waktu", "Kelengkapan dokumen penerimaan / pengeluaran", "Kesesuaian data stok vs sistem", "Outstanding PR / PO dipantau", "Laporan harian / mingguan terkirim tepat waktu", "Pengarsipan dokumen rapi"],
 };
-export const DAR_JENIS = ["Warehouse", "Fuelman"];
+export const DAR_JENIS = ["Warehouse", "Fuelman", "Admin"];
 export const DAR_HASIL = ["Baik", "Cukup", "Perlu Perbaikan", "Ya", "Tidak"];
