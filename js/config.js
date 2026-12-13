@@ -24,16 +24,18 @@ export const DEFAULT_DIV_CODES = {
   "Warehouse": "03"
 };
 
-// Role pengguna. "fuelman" & "gudang" (Petugas Gudang) hanya memakai Daily Activity & Dashboard milik sendiri.
-export const ROLE_LABEL = { mandor: "Mandor", asisten: "Asisten", manager: "Manager", fuelman: "Fuelman", gudang: "Petugas Gudang", admin: "Admin" };
-export const PETUGAS_ROLES = ["fuelman", "gudang"];                 // nama petugas DAR otomatis dirinya sendiri
-// Siapa yang boleh membuka halaman BKM / DAR (menu & akses). Dashboard terbuka untuk semua peran (sesuai cakupan datanya).
-export const BKM_ROLES = ["mandor", "admin"];   // Admin: Rekap BKM (lihat semua, unduh CSV, hapus)
-export const DAR_ROLES = ["fuelman", "gudang", "admin"];
+// Role pengguna. "fuelman", "gudang" (Petugas Gudang) & "staf_admin" (Admin) hanya memakai Daily Activity milik sendiri.
+// "admin" = Super Admin: membuka semua halaman.
+export const ROLE_LABEL = { mandor: "Mandor", asisten: "Asisten", manager: "Manager", fuelman: "Fuelman", gudang: "Petugas Gudang", staf_admin: "Admin", admin: "Super Admin" };
+export const PETUGAS_ROLES = ["fuelman", "gudang", "staf_admin"];   // tanpa data BKM
+// Siapa yang boleh membuka tiap halaman (menu & akses).
+export const BKM_ROLES = ["mandor", "admin"];   // Super Admin: Rekap BKM (lihat semua, unduh CSV, hapus)
+export const DAR_ROLES = ["mandor", "fuelman", "gudang", "staf_admin", "admin"];
+export const DASHBOARD_ROLES = ["mandor", "asisten", "manager", "admin"];
 // Foto DAR disimpan di Firestore (tanpa Storage/Blaze): wajib kecil. ±100 KB per foto.
 export const PHOTO = { maxPerAct: 2, maxSide: 900, maxChars: 140000 };
-export const OWN_ONLY = ["mandor", "fuelman", "gudang"];            // hanya melihat data milik sendiri
-export const NEED_DIVISI = ["asisten", "manager", "fuelman", "gudang"]; // wajib mengisi Divisi
+export const OWN_ONLY = ["mandor", "fuelman", "gudang", "staf_admin"];            // hanya melihat data milik sendiri
+export const NEED_DIVISI = ["asisten", "manager", "fuelman", "gudang", "staf_admin"]; // wajib mengisi Divisi
 
 export const ABSENSI = ["K", "KL", "M", "S", "C", "P1"];
 export const ABSENSI_LABEL = {

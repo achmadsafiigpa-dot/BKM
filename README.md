@@ -81,6 +81,16 @@ Catatan: `firebaseConfig` boleh publik; keamanan data dijaga oleh `firestore.rul
 - **Admin > Pengguna > Tambah akun dari daftar**: tempel daftar `NIK ; Nama ; Role ; Divisi ; Password` untuk membuat banyak akun sekaligus; password yang diterbitkan ditampilkan sekali (salin / unduh CSV).
 - Setelah memperbarui kode, terapkan ulang `firestore.rules` dan `firestore.indexes.json` (ada indeks baru `petugasNik+tanggal`).
 
+## Hak akses (berlaku sekarang, menggantikan keterangan role di atas)
+| Role (kode di database) | BKM | Daily Activity | Dashboard | Menu Admin |
+|---|---|---|---|---|
+| Super Admin (`admin`) | ya (rekap) | ya, semua | ya | ya |
+| Mandor (`mandor`) | ya | ya, milik sendiri | ya, milik sendiri | - |
+| Admin (`staf_admin`) | - | ya, milik sendiri | - | - |
+| Petugas Gudang (`gudang`) | - | ya, milik sendiri | - | - |
+| Fuelman (`fuelman`) | - | ya, milik sendiri | - | - |
+| Asisten / Manager | - | - | ya, divisinya | - |
+
 ## Aturan isian
 - Satu BKM per mandor per tanggal. Anggota kemandoran dimuat otomatis (kode absensi K, HK 1).
 - Kode absensi: K Kerja, KL Kerja Libur, M Mangkir, S Sakit, C Cuti, P1 Ijin Pribadi.

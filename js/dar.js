@@ -3,7 +3,7 @@
 // Satu DAR per pengguna per tanggal. Pilihan dropdown dari Master Data > Opsi DAR.
 import { store } from "./store.js";
 import { h, esc, toast, todayISO, fmtDate, fmtDateShort, fmtNum, num, BULAN } from "./util.js";
-import { DEFAULT_DAR_OPTIONS, DAR_MONITOR, DAR_JENIS, DAR_HASIL, COMPANY, OWN_ONLY, PETUGAS_ROLES, PHOTO } from "./config.js";
+import { DEFAULT_DAR_OPTIONS, DAR_MONITOR, DAR_JENIS, DAR_HASIL, COMPANY, OWN_ONLY, PHOTO } from "./config.js";
 import { compressImage } from "./photo.js";
 import { bkmId } from "./model.js";
 import { exportDarCsv } from "./export.js";
@@ -40,7 +40,7 @@ const monitorRows = (jenis) => (DAR_MONITOR[jenis] || DAR_MONITOR.Warehouse).map
 
 function newDar(user, tanggal, master) {
   const m = (master?.mandors || []).find((x) => x.nik === user.nik);
-  const jenis = user.role === "fuelman" ? "Fuelman" : user.role === "gudang" ? "Warehouse" : user.role === "admin" ? "Admin"
+  const jenis = user.role === "fuelman" ? "Fuelman" : user.role === "gudang" ? "Warehouse" : ["admin", "staf_admin"].includes(user.role) ? "Admin"
     : /fuel/i.test(`${user.divisi} ${user.front}`) ? "Fuelman" : "Warehouse";
   return {
     // nik/nama = pembuat laporan; petugasNik/petugasNama = petugas yang dilaporkan (id dokumen mengikuti petugas)
@@ -236,11 +236,11 @@ async function darEditor(main, id, ctx) {
   const ro = (v) => h("input", { value: v ?? "", readonly: true });
 
   // ---- Nama Petugas: pilih dari Daftar Karyawan (ketik NIK / nama untuk mencari).
-  // Terkunci bila DAR sudah tersimpan (id dokumen mengikuti petugas) atau pengguna Fuelman / Petugas Gudang (selalu dirinya sendiri).
+  // Terkunci bila DAR sudah tersimpan (id dokumen mengikuti petugas) atau pengguna selain Super Admin (selalu dirinya sendiri).
   const labelOf = (nik, nama) => `${nik} - ${nama}`;
   const byLabel = new Map((master?.employees || []).map((e) => [labelOf(e[0], e[1]), e]));
   if (!byLabel.has(labelOf(user.nik, user.nama))) byLabel.set(labelOf(user.nik, user.nama), [user.nik, user.nama, "", user.divisi || ""]);
-  const lockPetugas = !edit || !!d.updatedAt || PETUGAS_ROLES.includes(user.role);
+  const lockPetugas = !edit || !!d.updatedAt || user.role !== "admin";
   let petugasCtl;
   if (lockPetugas) petugasCtl = ro(labelOf(d.petugasNik, d.petugasNama));
   else {

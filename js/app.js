@@ -1,6 +1,6 @@
 import { store } from "./store.js";
 import { $, $$, h, toast, todayISO, fmtDate, fmtDateShort, fmtNum, num, BULAN, STATUS_LABEL } from "./util.js";
-import { ABSENSI, ABSENSI_LABEL, UOM, DEFAULT_DIV_CODES, COMPANY, ROLE_LABEL, BKM_ROLES, DAR_ROLES, NEED_DIVISI } from "./config.js";
+import { ABSENSI, ABSENSI_LABEL, UOM, DEFAULT_DIV_CODES, COMPANY, ROLE_LABEL, BKM_ROLES, DAR_ROLES, DASHBOARD_ROLES, NEED_DIVISI } from "./config.js";
 import { bkmId, newBkm, emptyOp, emptyUnit, cleanBkm, totals, validate, canAct, canEdit, ACTIONS } from "./model.js";
 import { renderSheet } from "./sheet.js";
 import { exportDetailCsv } from "./export.js";
@@ -32,16 +32,16 @@ const go = (hash) => { if (location.hash === hash) render(); else location.hash 
 async function render() {
   if (!user) return loginView();
   const [, route, arg] = (location.hash || "#/").split("/");
-  // Akses halaman: BKM hanya Mandor; DAR hanya Fuelman, Petugas Gudang & Admin (lihat config.js). Dashboard untuk semua.
-  const canBkm = BKM_ROLES.includes(user.role), canDar = DAR_ROLES.includes(user.role);
+  // Akses halaman per role diatur di config.js.
+  const canBkm = BKM_ROLES.includes(user.role), canDar = DAR_ROLES.includes(user.role), canDash = DASHBOARD_ROLES.includes(user.role);
   const home = canBkm ? "" : canDar ? "dar" : "dashboard";
   const r0 = route || "";
-  const allowed = (r0 === "" || r0 === "bkm") ? canBkm : r0 === "dar" ? canDar : r0 === "dashboard" ? true : r0 === "admin" ? user.role === "admin" : false;
+  const allowed = (r0 === "" || r0 === "bkm") ? canBkm : r0 === "dar" ? canDar : r0 === "dashboard" ? canDash : r0 === "admin" ? user.role === "admin" : false;
   if (!allowed) { location.hash = `#/${home}`; return; }
   const nav = [
     ...(canBkm ? [["", user.role === "admin" ? "Rekap BKM" : "BKM"]] : []),
     ...(canDar ? [["dar", "Daily Activity"]] : []),
-    ["dashboard", "Dashboard"],
+    ...(canDash ? [["dashboard", "Dashboard"]] : []),
     ...(user.role === "admin" ? [["admin", "Admin"]] : [])
   ];
   const main = h("main");
@@ -624,7 +624,7 @@ function editUserModal(u, divs) {
 // Tambah banyak akun sekaligus dari daftar (tempel dari Excel / ketik). Password yang diterbitkan ditampilkan SEKALI di sini
 // untuk disalin / diunduh; tidak disimpan di database (Firebase hanya menyimpan hash-nya).
 function bulkAccountsCard() {
-  const ALIAS = { fuelman: "fuelman", "petugas gudang": "gudang", gudang: "gudang", warehouse: "gudang", admin: "admin", administrator: "admin", mandor: "mandor", asisten: "asisten", manager: "manager" };
+  const ALIAS = { fuelman: "fuelman", "petugas gudang": "gudang", gudang: "gudang", warehouse: "gudang", admin: "staf_admin", "super admin": "admin", mandor: "mandor", asisten: "asisten", manager: "manager" };
   const ta = h("textarea", { rows: 7, style: "width:100%;font-family:monospace;font-size:13px", placeholder: "NIK ; Nama ; Role ; Divisi ; Password\n1001 ; Budi ; Fuelman ; Fuel Station ; fuel1234\n1002 ; ; Petugas Gudang ; ; (Nama/Divisi kosong = ambil dari Daftar Karyawan, Password kosong = dibuat acak)\n1003 ; Sari ; Admin ; ; admin1234" });
   const out = h("div");
   const randPw = () => { const c = "abcdefghjkmnpqrstuvwxyz23456789"; return [...crypto.getRandomValues(new Uint8Array(8))].map((x) => c[x % c.length]).join(""); };
@@ -667,7 +667,7 @@ function bulkAccountsCard() {
         h("button", { class: "btn", onclick: () => render() }, "Segarkan tabel pengguna")));
   };
   return h("div", { class: "card" }, h("h2", { style: "margin-bottom:6px" }, "Tambah akun dari daftar (Fuelman, Petugas Gudang, Admin, dll.)"),
-    h("p", { class: "muted", style: "font-size:13px;margin:0 0 8px" }, "Satu baris per akun: NIK ; Nama ; Role ; Divisi ; Password. Boleh tempel langsung dari Excel (kolom dipisah Tab). Role: Fuelman, Petugas Gudang, Admin, Mandor, Asisten, Manager."),
+    h("p", { class: "muted", style: "font-size:13px;margin:0 0 8px" }, "Satu baris per akun: NIK ; Nama ; Role ; Divisi ; Password. Boleh tempel langsung dari Excel (kolom dipisah Tab). Role: Fuelman, Petugas Gudang, Admin, Mandor, Asisten, Manager, Super Admin."),
     ta, h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "btn pri", onclick: (e) => run(e.target) }, "Buat semua akun")), out);
 }
 
@@ -691,7 +691,7 @@ async function adminUsers(body) {
           try { await store.createUser({ nik: f.nik.value.trim(), nama: f.nama.value.trim(), role: f.role.value, divisi: f.divisi.value.trim(), front: f.front.value.trim(), password: f.pw.value });
             toast("Akun dibuat."); render(); } catch (e) { toast(e.message, "err"); }
         } }, "Buat")),
-      h("p", { class: "muted", style: "font-size:12px;margin:8px 0 0" }, "Asisten & Manager wajib mengisi Divisi (hanya melihat/menyetujui BKM divisinya). Fuelman & Petugas Gudang juga wajib mengisi Divisi (hanya memakai Daily Activity & Dashboard; DAR mereka dilihat Asisten/Manager divisi tersebut). Admin tidak perlu divisi.")),
+      h("p", { class: "muted", style: "font-size:12px;margin:8px 0 0" }, "Asisten & Manager wajib mengisi Divisi (hanya melihat/menyetujui BKM divisinya). Fuelman, Petugas Gudang & Admin juga wajib mengisi Divisi (hanya memakai Daily Activity; DAR mereka dilihat Asisten/Manager divisi tersebut). Super Admin tidak perlu divisi.")),
     bulkAccountsCard(),
     missing.length ? h("div", { class: "card row" }, h("strong", {}, `${missing.length} mandor di Master Data belum punya akun`), bulkPw,
       h("button", { class: "btn pri", onclick: async (ev) => {
