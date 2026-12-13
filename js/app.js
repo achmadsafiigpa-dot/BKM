@@ -39,7 +39,7 @@ async function render() {
   const allowed = (r0 === "" || r0 === "bkm") ? canBkm : r0 === "dar" ? canDar : r0 === "dashboard" ? true : r0 === "admin" ? user.role === "admin" : false;
   if (!allowed) { location.hash = `#/${home}`; return; }
   const nav = [
-    ...(canBkm ? [["", "BKM"]] : []),
+    ...(canBkm ? [["", user.role === "admin" ? "Rekap BKM" : "BKM"]] : []),
     ...(canDar ? [["dar", "Daily Activity"]] : []),
     ["dashboard", "Dashboard"],
     ...(user.role === "admin" ? [["admin", "Admin"]] : [])

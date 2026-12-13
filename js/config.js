@@ -28,7 +28,7 @@ export const DEFAULT_DIV_CODES = {
 export const ROLE_LABEL = { mandor: "Mandor", asisten: "Asisten", manager: "Manager", fuelman: "Fuelman", gudang: "Petugas Gudang", admin: "Admin" };
 export const PETUGAS_ROLES = ["fuelman", "gudang"];                 // nama petugas DAR otomatis dirinya sendiri
 // Siapa yang boleh membuka halaman BKM / DAR (menu & akses). Dashboard terbuka untuk semua peran (sesuai cakupan datanya).
-export const BKM_ROLES = ["mandor"];
+export const BKM_ROLES = ["mandor", "admin"];   // Admin: Rekap BKM (lihat semua, unduh CSV, hapus)
 export const DAR_ROLES = ["fuelman", "gudang", "admin"];
 // Foto DAR disimpan di Firestore (tanpa Storage/Blaze): wajib kecil. ±100 KB per foto.
 export const PHOTO = { maxPerAct: 2, maxSide: 900, maxChars: 140000 };
