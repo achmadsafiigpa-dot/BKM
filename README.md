@@ -75,6 +75,10 @@ Catatan: `firebaseConfig` boleh publik; keamanan data dijaga oleh `firestore.rul
 - Role: Mandor, Asisten, Manager, **Fuelman**, **Petugas Gudang**, Admin. Fuelman & Petugas Gudang hanya melihat menu *Daily Activity* dan *Dashboard* (data DAR milik sendiri); Divisi wajib diisi.
 - DAR: kolom **Jam Mulai / Jam Selesai** (menggantikan Waktu), kolom PIC dihapus, **Nama Petugas** dipilih dari Daftar Karyawan (ketik NIK/nama; terkunci setelah DAR disimpan; Fuelman/Petugas Gudang otomatis dirinya sendiri). Shift: Shift 1, 2, 3, Non-Shift, Long-Shift (jika tab *Opsi DAR* pernah diubah, sesuaikan di sana).
 - Dashboard BKM: kartu **Mandor belum input BKM per tanggal** (hanya daftar yang belum; tampil untuk Admin/Asisten/Manager).
+- **Akses halaman** (diatur di `js/config.js`: `BKM_ROLES`, `DAR_ROLES`): halaman BKM hanya Mandor; halaman DAR hanya Fuelman, Petugas Gudang & Admin. Dashboard terbuka untuk semua peran (Mandor hanya bagian BKM, Fuelman/Petugas Gudang hanya DAR miliknya).
+- **Jenis laporan DAR**: Warehouse, Fuelman, **Admin** (parameter monitoring & daftar aktivitas Admin bawaan bisa diubah di Master Data > Opsi DAR, grup `Aktivitas_Admin`).
+- **Foto per aktivitas** (maks. 2 per baris): diperkecil otomatis di browser (sisi terpanjang 900 px, ±100 KB) dan disimpan di Firestore koleksi `darPhotos`, tanpa Firebase Storage / paket Blaze. Foto ikut tercetak di halaman Lampiran Foto.
+- **Admin > Pengguna > Tambah akun dari daftar**: tempel daftar `NIK ; Nama ; Role ; Divisi ; Password` untuk membuat banyak akun sekaligus; password yang diterbitkan ditampilkan sekali (salin / unduh CSV).
 - Setelah memperbarui kode, terapkan ulang `firestore.rules` dan `firestore.indexes.json` (ada indeks baru `petugasNik+tanggal`).
 
 ## Aturan isian
